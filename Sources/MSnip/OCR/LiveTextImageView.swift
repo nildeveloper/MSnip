@@ -44,19 +44,29 @@ final class LiveTextImageView: NSView, ImageAnalysisOverlayViewDelegate {
     }
 
     var selectedText: String {
-        if let ov = overlay {
+        if #available(macOS 14.0, *), let ov = overlay {
             return ov.selectedText
         }
         return ""
     }
 
+    /// nil 表示无可读选区；Ventura 有实况文本选区但无法直接读出时用空串，避免翻译入口误取外部应用选区。
+    var selectedTextForTranslation: String? {
+        guard hasSelection else { return nil }
+        guard #available(macOS 14.0, *) else { return "" }
+        let text = selectedText
+        return text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : text
+    }
+
     @discardableResult
     func copySelectionIfActive() -> Bool {
         guard hasSelection else { return false }
-        if let ov = overlay, !ov.selectedText.isEmpty {
-            ClipboardAndSave.copyText(ov.selectedText)
+        let text = selectedText
+        if !text.isEmpty {
+            ClipboardAndSave.copyText(text)
             return true
         }
+        // macOS 13 没有公开的 selectedText 属性，使用系统 Live Text 的原生复制动作。
         return NSApp.sendAction(#selector(NSText.copy(_:)), to: nil, from: nil)
     }
 

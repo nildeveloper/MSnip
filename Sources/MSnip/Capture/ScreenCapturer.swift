@@ -173,12 +173,15 @@ enum ScreenCapturer {
             MSnipLog.info(.permission, "Screen recording not granted yet; skipped capture to keep the system prompt away")
             return []
         }
-        if let sck = await captureViaScreenCaptureKit(screens: screens), !sck.isEmpty {
-            runtimeVerifiedAccess = true
-            return sck
+        if #available(macOS 14.0, *) {
+            if let sck = await captureViaScreenCaptureKit(screens: screens), !sck.isEmpty {
+                runtimeVerifiedAccess = true
+                return sck
+            }
+            // ScreenCaptureKit 偶发失败（如显示器刚热插拔）时，用 CoreGraphics 旧接口兜底再抓一次
+            MSnipLog.warning(.capture, "ScreenCaptureKit capture failed for \(screens.count) display(s); falling back to CoreGraphics")
         }
-        // ScreenCaptureKit 偶发失败（如显示器刚热插拔）时，用 CoreGraphics 旧接口兜底再抓一次
-        MSnipLog.warning(.capture, "ScreenCaptureKit capture failed for \(screens.count) display(s); falling back to CoreGraphics")
+        // Ventura 支持 SCStream，但没有 SCScreenshotManager；静态截图直接复用旧接口。
         let legacy = captureViaLegacyCoreGraphics(screens: screens)
         if !legacy.isEmpty {
             runtimeVerifiedAccess = true
@@ -214,6 +217,7 @@ enum ScreenCapturer {
         return out
     }
 
+    @available(macOS 14.0, *)
     @MainActor
     private static func captureViaScreenCaptureKit(screens: [NSScreen]) async -> [ScreenSnapshot]? {
         guard let filterMap = await ensureDisplayFilters(for: screens) else { return nil }
@@ -312,7 +316,8 @@ enum ScreenCapturer {
         backdropStyle: BackdropStyle = .none
     ) async -> CGImage? {
         let scale = max(1.0, scaleFactor)
-        if let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true),
+        if #available(macOS 14.0, *),
+           let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true),
            let scWin = content.windows.first(where: { $0.windowID == windowID }) {
             let filter = SCContentFilter(desktopIndependentWindow: scWin)
             let cfg = SCStreamConfiguration()

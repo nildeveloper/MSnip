@@ -4,7 +4,7 @@ import PackageDescription
 let package = Package(
     name: "MSnip",
     platforms: [
-        .macOS(.v14)
+        .macOS(.v13)
     ],
     products: [
         .library(name: "MSnipCore", targets: ["MSnipCore"]),

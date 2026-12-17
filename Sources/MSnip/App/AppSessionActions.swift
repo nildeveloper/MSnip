@@ -446,6 +446,9 @@ extension AppController {
         }
         if let text = ownSelectedText {
             textTranslateController.present(initialText: text, anchorPoint: anchorPoint)
+            if text.isEmpty {
+                ToastHUD.show(message: L("读不到选中的文字"), subtitle: L("请先复制图片中的文字，再粘贴到翻译小窗"))
+            }
             return
         }
         // 上一次取词与剪贴板还原还没结束（连按快捷键、按键自动重复）时忽略这次触发
@@ -472,9 +475,8 @@ extension AppController {
         guard let window = NSApp.keyWindow, window.isVisible else { return nil }
         if let pin = window as? PinWindow {
             let live = pin.pinContentView.liveTextView
-            guard !live.isHiddenOrHasHiddenAncestor, live.hasSelection else { return nil }
-            let txt = live.selectedText
-            return txt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : txt
+            guard !live.isHiddenOrHasHiddenAncestor else { return nil }
+            return live.selectedTextForTranslation
         }
         guard externalFrontApp == nil else { return nil }
         if settingsSlot.loaded?.window === window || textTranslateSlot.loaded?.window === window {
@@ -492,9 +494,7 @@ extension AppController {
     private static func visibleLiveTextSelection(in view: NSView) -> String? {
         guard !view.isHidden else { return nil }
         if let live = view as? LiveTextImageView {
-            guard live.hasSelection else { return nil }
-            let txt = live.selectedText
-            return txt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : txt
+            return live.selectedTextForTranslation
         }
         for sub in view.subviews {
             if let hit = visibleLiveTextSelection(in: sub) { return hit }

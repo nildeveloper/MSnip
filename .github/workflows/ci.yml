@@ -4,7 +4,7 @@ name: CI
 # 打标签不跑：标签指向的提交已经在 main 上跑过。
 on:
   push:
-    branches: [main]
+    branches: [main, compat/macos13]
     paths-ignore:
       - 'Casks/**'
       - 'docs/**'

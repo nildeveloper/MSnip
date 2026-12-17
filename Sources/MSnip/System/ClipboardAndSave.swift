@@ -50,7 +50,11 @@ enum ClipboardAndSave {
     /// 在访达中打开并高亮定位目标文件（先在点击事件上下文内激活应用，再显式置顶 Finder 突破 macOS 14+ 后台焦点拦截）
     @MainActor
     static func revealInFinder(_ fileURL: URL) {
-        NSApp.activate()
+        if #available(macOS 14.0, *) {
+            NSApp.activate()
+        } else {
+            NSApp.activate(ignoringOtherApps: true)
+        }
         NSWorkspace.shared.activateFileViewerSelecting([fileURL])
         let bringFinderFront: @MainActor @Sendable () -> Void = {
             for app in NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder") {

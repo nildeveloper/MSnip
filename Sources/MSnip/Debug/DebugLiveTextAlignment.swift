@@ -67,7 +67,11 @@ enum LiveTextAlignmentAudit {
         } else if let pinFailure {
             report = "FAILED: \(pinFailure)\n"
         } else if ok {
-            report = "Live Text alignment, pin hit-testing, lazy selection and teardown passed.\n"
+            if #available(macOS 14.0, *) {
+                report = "Live Text alignment, pin hit-testing, lazy selection and teardown passed.\n"
+            } else {
+                report = "Live Text alignment, pin hit-testing, recognition and teardown passed; programmatic selection requires macOS 14+.\n"
+            }
         } else {
             report = String(format: "MISALIGNED: letterbox(real=%@, stretched=%@) pin(top=%@, mirror=%@).\n",
                             hitsReal ? "hit" : "miss", hitsStretched ? "hit" : "miss",
@@ -91,10 +95,16 @@ enum LiveTextAlignmentAudit {
         view.configure(cgImage: image, logicalSize: size, highlightBlocks: true)
         let deadline = Date().addingTimeInterval(20)
         while overlay() == nil && Date() < deadline { RunLoop.current.run(until: Date().addingTimeInterval(0.05)) }
-        guard let active = overlay(), active.selectableItemsHighlighted,
-              let word = active.text.range(of: "LAUNCH", options: .caseInsensitive) else { return "Pin did not recognize and highlight the sample text." }
-        active.selectedRanges = [word]
-        guard view.hasSelection, view.selectedText.uppercased() == "LAUNCH" else { return "Cannot select recognized pin text." }
+        guard let active = overlay(), active.selectableItemsHighlighted else { return "Pin did not recognize and highlight the sample text." }
+        if #available(macOS 14.0, *) {
+            guard let word = active.text.range(of: "LAUNCH", options: .caseInsensitive) else { return "Pin did not recognize and highlight the sample text." }
+            active.selectedRanges = [word]
+            guard view.hasSelection, view.selectedText.uppercased() == "LAUNCH",
+                  view.selectedTextForTranslation?.uppercased() == "LAUNCH" else { return "Cannot select recognized pin text." }
+        } else {
+            guard let transcript = active.analysis?.transcript,
+                  transcript.range(of: "LAUNCH", options: .caseInsensitive) != nil else { return "Pin did not recognize and highlight the sample text." }
+        }
         let recognized = active.analysis
         view.clearAll()
         guard overlay() == nil, active.analysis == nil, active.trackingImageView == nil,
@@ -104,7 +114,8 @@ enum LiveTextAlignmentAudit {
         next.applyPrecomputedAnalysis(recognized, highlightBlocks: false)
         defer { next.clearAll() }
         guard active.superview === next, active.trackingImageView === next.imageView,
-              !active.selectableItemsHighlighted, !next.hasSelection, next.selectedText.isEmpty else { return "Reused pin overlay retained old state." }
+              !active.selectableItemsHighlighted, !next.hasSelection, next.selectedText.isEmpty,
+              next.selectedTextForTranslation == nil else { return "Reused pin overlay retained old state." }
         return nil
     }
 

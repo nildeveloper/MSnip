@@ -3,7 +3,7 @@
 ## 1. 项目概览
 - **名称**：`MSnip`（麦截）
 - **定位**：轻量纯原生 macOS 截图、圈记、贴图、滚动长截图、GIF/MP4 录屏、离线 OCR / LaTeX 识别与多引擎原位/流式翻译工具（零第三方依赖）。
-- **兼容性目标**：`macOS 14.0+`（Sonoma 及以上），Apple 芯片（`arm64`）与 Intel（`x86_64`）分别出包，不再打 Universal；不要再为 macOS 14 以下写 `#available` 回退分支。
+- **兼容性目标**：`compat/macos13` 分支以 `macOS 13.0+`（Ventura 及以上）为部署目标，Apple 芯片（`arm64`）与 Intel（`x86_64`）分别出包，不再打 Universal；仅在系统 API 调用边界添加必要的 `#available` 回退，保留 macOS 14+ 原有行为。使用支持最新 API 的 SDK 编译，兼容性须经 macOS 13 真机验证。
 
 ## 2. 架构与目录规范
 - `Sources/MSnipCore/`：数据模型、核心几何、像素渲染与媒体算法库（不依赖窗口与全局状态，100% 可单测）：
