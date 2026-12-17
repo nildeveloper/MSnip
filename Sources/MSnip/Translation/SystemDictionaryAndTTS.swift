@@ -87,12 +87,22 @@ final class SpeechPronouncer: NSObject, AVSpeechSynthesizerDelegate {
             return cached
         }
         let candidates = AVSpeechSynthesisVoice.speechVoices().map { v in
-            SpeechVoiceCandidate(
+            let isNovelty: Bool
+            let isPersonal: Bool
+            if #available(macOS 14.0, *) {
+                isNovelty = v.voiceTraits.contains(.isNoveltyVoice)
+                isPersonal = v.voiceTraits.contains(.isPersonalVoice)
+            } else {
+                // Ventura 无 voiceTraits；按标识尽量排除新奇音色（个人语音从 Sonoma 起支持）。
+                isNovelty = v.identifier.lowercased().contains(".novelty.")
+                isPersonal = false
+            }
+            return SpeechVoiceCandidate(
                 identifier: v.identifier,
                 language: v.language,
                 quality: v.quality.rawValue,
-                isNovelty: v.voiceTraits.contains(.isNoveltyVoice),
-                isPersonal: v.voiceTraits.contains(.isPersonalVoice)
+                isNovelty: isNovelty,
+                isPersonal: isPersonal
             )
         }
         let picked = SpeechVoiceSelector.bestVoiceIdentifier(for: langID, candidates: candidates)

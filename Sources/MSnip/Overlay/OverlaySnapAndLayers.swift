@@ -224,24 +224,31 @@ extension OverlayView {
         }
     }
 
-    /// 启动统一 VSync 驱动循环（`CADisplayLink` 锁定屏幕最高刷新率，每帧直读实时硬件指针 `NSEvent.mouseLocation`，消除非激活面板事件队列拖尾）
+    /// 每帧直读实时硬件指针；Sonoma+ 锁定屏幕刷新率，Ventura 复用主线程定时器驱动同一逻辑。
     func startOverlayVSync() {
-        guard autoSnap.vsyncLink == nil else { return }
-        let link = self.displayLink(target: self, selector: #selector(onOverlayVSyncTick(_:)))
+        guard !isOverlayVSyncActive else { return }
         let maxFPS = Float(max(60, snapshot.screen.maximumFramesPerSecond))
-        link.preferredFrameRateRange = CAFrameRateRange(minimum: maxFPS, maximum: maxFPS, preferred: maxFPS)
-        link.add(to: .main, forMode: .common)
-        autoSnap.vsyncLink = link
+        if #available(macOS 14.0, *) {
+            let link = self.displayLink(target: self, selector: #selector(onOverlayVSyncTick(_:)))
+            link.preferredFrameRateRange = CAFrameRateRange(minimum: maxFPS, maximum: maxFPS, preferred: maxFPS)
+            link.add(to: .main, forMode: .common)
+            autoSnap.invalidateVSync = { link.invalidate() }
+        } else {
+            let timer = Timer(timeInterval: 1.0 / Double(maxFPS), target: self,
+                              selector: #selector(onOverlayVSyncTick(_:)), userInfo: nil, repeats: true)
+            RunLoop.main.add(timer, forMode: .common)
+            autoSnap.invalidateVSync = { timer.invalidate() }
+        }
     }
 
     func stopOverlayVSync() {
         stopSnapGlide(cancelPendingQuery: true)
-        autoSnap.vsyncLink?.invalidate()
-        autoSnap.vsyncLink = nil
+        autoSnap.invalidateVSync?()
+        autoSnap.invalidateVSync = nil
         autoSnap.lastPolledScreenPoint = nil
     }
 
-    var isOverlayVSyncActive: Bool { autoSnap.vsyncLink != nil }
+    var isOverlayVSyncActive: Bool { autoSnap.invalidateVSync != nil }
 
     func stopSnapGlide(cancelPendingQuery: Bool = true) {
         if cancelPendingQuery {
@@ -276,7 +283,7 @@ extension OverlayView {
         }
     }
 
-    @objc private func onOverlayVSyncTick(_ link: CADisplayLink) {
+    @objc private func onOverlayVSyncTick(_ sender: Any) {
         stepOverlayVSync()
     }
 

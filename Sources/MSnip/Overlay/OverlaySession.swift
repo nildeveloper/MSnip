@@ -407,7 +407,8 @@ final class OverlayAutoSnapState {
     var spring = SnapSpring()
     var lastSpringTick: CFTimeInterval = 0
     var springOmega: CGFloat = 52.0
-    var vsyncLink: CADisplayLink?
+    /// 持有当前刷新驱动的停止动作；Ventura 使用 Timer，Sonoma+ 使用 CADisplayLink。
+    var invalidateVSync: (() -> Void)?
     var lastPolledScreenPoint: CGPoint?
 
     func hoveredRect(hasSelection: Bool) -> CGRect? {
