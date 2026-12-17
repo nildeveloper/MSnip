@@ -120,6 +120,16 @@ final class LiveTextImageView: NSView, ImageAnalysisOverlayViewDelegate {
         }
     }
 
+    // 显式实现新 SDK 增加的可选委托方法，避免 Swift 协议 witness 强引用 Ventura 不存在的默认实现。
+    // 不隐藏、不改写系统菜单；其余回调保持默认的无操作行为。
+    func overlayView(_ overlayView: ImageAnalysisOverlayView, needsUpdate menu: NSMenu) {}
+    func overlayView(_ overlayView: ImageAnalysisOverlayView, updatedMenuFor menu: NSMenu,
+                     for event: NSEvent, at point: CGPoint) -> NSMenu { menu }
+    func overlayView(_ overlayView: ImageAnalysisOverlayView, menu: NSMenu, willHighlight item: NSMenuItem?) {}
+    func overlayView(_ overlayView: ImageAnalysisOverlayView, didClose menu: NSMenu) {}
+    func overlayView(_ overlayView: ImageAnalysisOverlayView, willOpen menu: NSMenu) {}
+    func textSelectionDidChange(_ overlayView: ImageAnalysisOverlayView) {}
+
     override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
         overlay?.setContentsRectNeedsUpdate()

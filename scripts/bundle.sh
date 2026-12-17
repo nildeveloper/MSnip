@@ -166,10 +166,20 @@ fi
 # Translation.framework 在 Ventura 不存在；即使调用有 #available 保护，强链接也会使 dyld 启动失败。
 STRONG_TRANSLATION="$(otool -l "$FINAL_BIN" | awk '
     $1 == "cmd" { load = $2 }
-    $1 == "name" && ($2 ~ /\/Translation\.framework\// || $2 ~ /\/libswiftTranslation\.dylib$/) && load != "LC_LOAD_WEAK_DYLIB" { print $2 }
+    $1 == "name" && ($2 ~ /\/(Translation|_Translation_SwiftUI)\.framework\// || $2 ~ /\/libswiftTranslation\.dylib$/) && load != "LC_LOAD_WEAK_DYLIB" { print $2 }
 ')"
 if [ -n "$STRONG_TRANSLATION" ]; then
     echo "  ❌ Translation 依赖未弱链接，macOS ${MIN_MACOS} 无法安全启动: $STRONG_TRANSLATION" >&2
+    exit 1
+fi
+# Swift 为协议要求生成 witness 时，可能强引用新 SDK 的默认实现（仅检查框架弱链接无法发现）。
+# VisionKit 的 overlay delegate 只允许 Ventura SDK 已有的默认实现；新增要求须在应用中显式实现。
+STRONG_NEW_VISIONKIT_DEFAULTS="$(nm -um "$FINAL_BIN" | awk '
+    $1 == "(undefined)" && $2 == "external" && $3 ~ /VisionKit32ImageAnalysisOverlayViewDelegatePAAE/ &&
+      $3 !~ /(07contentF03for|contentsRect|shouldBeginAt|shouldHandleKeyDownEvent|shouldShowMenuForEvent|liveTextButtonDidChangeToVisible|highlightSelectedItemsDidChange)/ { print $3 }
+')"
+if [ -n "$STRONG_NEW_VISIONKIT_DEFAULTS" ]; then
+    echo "  ❌ VisionKit 协议默认实现存在 Ventura 未提供的强引用: $STRONG_NEW_VISIONKIT_DEFAULTS" >&2
     exit 1
 fi
 echo "  ✓ 已生成 ${TARGET_ARCH} 二进制（最低 macOS ${MIN_MACOS}，SDK ${SDK_VER}）"
