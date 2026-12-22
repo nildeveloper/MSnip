@@ -239,6 +239,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMe
                               actionTitle: actionTitle, essential: true) { [weak self] in self?.updateChecker.performUpdate() }
             case .upToDate:
                 ToastHUD.show(message: L("✓ 已是最新版本（%@）", installed), essential: true)
+            case .disabled:
+                ToastHUD.show(message: L("macOS 13 兼容版已停用官方更新"), essential: true)
             case .failed:
                 ToastHUD.show(message: L("检查更新失败，请检查网络后重试"), essential: true)
             }

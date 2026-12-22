@@ -8,6 +8,19 @@ if printf '%s' "${TMPDIR:-}" | LC_ALL=C grep -q '[^[:print:]]'; then
     export TMPDIR
 fi
 
+# 以 SwiftPM 部署目标为唯一来源：回归 triple 与发布包 Info.plist 不再各自硬编码。
+macos_deployment_target() {
+    local manifest platform version
+    manifest="$(swift package dump-package)" || return 1
+    platform="$(printf '%s' "$manifest" | /usr/bin/plutil -extract platforms.0.platformName raw -o - -)" || return 1
+    version="$(printf '%s' "$manifest" | /usr/bin/plutil -extract platforms.0.version raw -o - -)" || return 1
+    if [[ "$platform" != macos || ! "$version" =~ ^[0-9]+(\.[0-9]+)+$ ]]; then
+        echo "❌ Package.swift 未声明有效的 macOS 部署目标" >&2
+        return 1
+    fi
+    printf '%s\n' "$version"
+}
+
 build_localization_packer() {
     swiftc -O -package-name MSnip -parse-as-library \
         scripts/pack-localizations.swift Sources/MSnipTests/LocalizationScanner.swift \

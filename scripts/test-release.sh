@@ -7,7 +7,7 @@ source scripts/release-build.sh
 work="$(mktemp -d "${TMPDIR:-/tmp}/msnip-release-test.XXXXXXXX")"
 trap 'rm -rf "$work"' EXIT
 arch="$(uname -m)"
-triple="$arch-apple-macosx14.0"
+triple="$arch-apple-macosx$(macos_deployment_target)"
 release_flags "$arch"
 prepare_release_imports "$work" "$triple"
 compile=(swiftc -swift-version 5 -package-name MSnip -module-name MSnip -DSWIFT_PACKAGE

@@ -34,11 +34,11 @@ while [ $# -gt 0 ]; do
 done
 # 按芯片分别出包（不再打 Universal）：Apple 芯片包与 Intel 包各自独立，Homebrew 按架构自动选择
 case "$TARGET_ARCH" in
-    arm64)  SIZE_LIMIT_KB=3686 ;;   # 3.6 MB：放宽 arm64 体积守门红线，为原生性能优化与功能迭代留足余量
-    x86_64) SIZE_LIMIT_KB=5120 ;;   # 5.0 MB：Intel 包同样的代码编出来比 arm64 大约三成，留足持续迭代余量
+    arm64)  SIZE_LIMIT_KB=4096 ;;   # Ventura 兼容分支：Intel CI 的 Xcode 26.6 交叉打包实测 3740 KB，保留 4 MiB 硬上限
+    x86_64) SIZE_LIMIT_KB=5632 ;;   # Ventura 兼容分支：为不同工具链及部署目标预留有限余量，保留 5.5 MiB 硬上限
     *) echo "❌ 不支持的架构: ${TARGET_ARCH}（arm64 / x86_64）" >&2; exit 1 ;;
 esac
-MIN_MACOS="14.0"
+MIN_MACOS="$(macos_deployment_target)"
 
 # --release：用 Developer ID 证书签名并提交 Apple 公证（scripts/notarize.sh），证书或凭据缺失时在编译前就中断
 if [ "$RELEASE" = "1" ]; then
@@ -94,10 +94,24 @@ rm -rf "$DIST_DIR"
 mkdir -p "$MACOS_DIR" "$RES_DIR"
 FINAL_BIN="$DIST_DIR/${APP_NAME}_bin"
 cp "$BUILT_SRC" "$FINAL_BIN"
-/usr/bin/vtool -set-build-version macos "$MIN_MACOS" "$SDK_VER" -replace -output "$FINAL_BIN" "$FINAL_BIN" 2>/dev/null || true
+# 校验实际编译的部署目标，不能用 vtool 改写声明来掩盖不兼容的构建。
+BUILT_MIN_MACOS="$(/usr/bin/vtool -show-build "$FINAL_BIN" | awk '$1 == "minos" { print $2; exit }')"
+if [ "$BUILT_MIN_MACOS" != "$MIN_MACOS" ]; then
+    echo "  ❌ 最低系统版本校验失败：期望 ${MIN_MACOS}，实际 ${BUILT_MIN_MACOS:-unknown}" >&2
+    exit 1
+fi
 BUILT_ARCHS="$(lipo -archs "$FINAL_BIN")"
 if [ "$BUILT_ARCHS" != "$TARGET_ARCH" ]; then
     echo "  ❌ 架构校验失败：期望 ${TARGET_ARCH}，实际 $BUILT_ARCHS" >&2
+    exit 1
+fi
+# Translation.framework 在 Ventura 不存在；即使调用有 #available 保护，强链接也会使 dyld 启动失败。
+STRONG_TRANSLATION="$(otool -l "$FINAL_BIN" | awk '
+    $1 == "cmd" { load = $2 }
+    $1 == "name" && ($2 ~ /\/(Translation|_Translation_SwiftUI)\.framework\// || $2 ~ /\/libswiftTranslation\.dylib$/) && load != "LC_LOAD_WEAK_DYLIB" { print $2 }
+')"
+if [ -n "$STRONG_TRANSLATION" ]; then
+    echo "  ❌ Translation 依赖未弱链接，macOS ${MIN_MACOS} 无法安全启动: $STRONG_TRANSLATION" >&2
     exit 1
 fi
 echo "  ✓ 已生成 ${TARGET_ARCH} 二进制（最低 macOS ${MIN_MACOS}，SDK ${SDK_VER}）"

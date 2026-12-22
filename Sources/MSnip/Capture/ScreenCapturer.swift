@@ -177,19 +177,25 @@ enum ScreenCapturer {
             MSnipLog.info(.permission, "Screen recording not granted yet; skipped capture to keep the system prompt away")
             return []
         }
-        if let sck = await captureViaScreenCaptureKit(screens: screens), !sck.isEmpty {
-            runtimeVerifiedAccess = true
-            return sck
-        }
-        // ScreenCaptureKit 偶发失败（如显示器刚热插拔）时，用 CoreGraphics 旧接口兜底再抓一次
-        MSnipLog.warning(.capture, "ScreenCaptureKit capture failed for \(screens.count) display(s); falling back to CoreGraphics")
-        let legacy = captureViaLegacyCoreGraphics(screens: screens)
-        if !legacy.isEmpty {
+        let snapshots = await captureStaticScreens(screens)
+        if !snapshots.isEmpty {
             runtimeVerifiedAccess = true
         } else {
             MSnipLog.error(.capture, "All capture paths returned no image (displays=\(screens.count), preflight=\(CGPreflightScreenCaptureAccess()))")
         }
-        return legacy
+        return snapshots
+    }
+
+    /// 静态截图后端：优先使用 ScreenCaptureKit；Ventura 或新接口失败时回退 CoreGraphics。
+    @MainActor
+    private static func captureStaticScreens(_ screens: [NSScreen]) async -> [ScreenSnapshot] {
+        if #available(macOS 14.0, *) {
+            if let snapshots = await captureViaScreenCaptureKit(screens: screens), !snapshots.isEmpty {
+                return snapshots
+            }
+            MSnipLog.warning(.capture, "ScreenCaptureKit capture failed for \(screens.count) display(s); falling back to CoreGraphics")
+        }
+        return captureViaLegacyCoreGraphics(screens: screens)
     }
 
     @MainActor
@@ -225,6 +231,7 @@ enum ScreenCapturer {
         let cfg: SCStreamConfiguration
     }
 
+    @available(macOS 14.0, *)
     @inline(never)
     private static func captureDisplayBatch(_ batch: [DisplayCaptureSpec]) async -> [(Int, CGDirectDisplayID, CGImage)] {
         if batch.count == 1, let s = batch.first {
@@ -251,6 +258,7 @@ enum ScreenCapturer {
         }
     }
 
+    @available(macOS 14.0, *)
     @MainActor
     private static func captureViaScreenCaptureKit(screens: [NSScreen]) async -> [ScreenSnapshot]? {
         guard let filterMap = await ensureDisplayFilters(for: screens) else { return nil }
@@ -308,7 +316,24 @@ enum ScreenCapturer {
         backdropStyle: BackdropStyle = .none
     ) async -> CGImage? {
         let scale = max(1.0, scaleFactor)
-        if let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true),
+        guard let capture = await captureStaticWindow(
+            windowID: windowID, scale: scale, includeNativeShadow: backdropStyle == .none
+        ) else { return nil }
+        if backdropStyle != .none {
+            return BackdropBeautifier.apply(to: capture.image, style: backdropStyle, imageScale: scale, innerCornerRadiusPt: 12)
+        }
+        return capture.needsSyntheticShadow
+            ? BackdropBeautifier.applyTransparentWindowShadow(to: capture.image, imageScale: scale)
+            : capture.image
+    }
+
+    /// 返回原始窗口图像及阴影语义，图像美化不依赖系统版本。
+    @MainActor
+    private static func captureStaticWindow(
+        windowID: CGWindowID, scale: CGFloat, includeNativeShadow: Bool
+    ) async -> (image: CGImage, needsSyntheticShadow: Bool)? {
+        if #available(macOS 14.0, *),
+           let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true),
            let scWin = content.windows.first(where: { $0.windowID == windowID }) {
             let filter = SCContentFilter(desktopIndependentWindow: scWin)
             let cfg = SCStreamConfiguration()
@@ -322,10 +347,7 @@ enum ScreenCapturer {
             cfg.ignoreShadowsSingleWindow = true
 
             if let rawWin = try? await SCScreenshotManager.captureImage(contentFilter: filter, configuration: cfg) {
-                if backdropStyle != .none {
-                    return BackdropBeautifier.apply(to: rawWin, style: backdropStyle, imageScale: scale, innerCornerRadiusPt: 12)
-                }
-                return BackdropBeautifier.applyTransparentWindowShadow(to: rawWin, imageScale: scale)
+                return (rawWin, true)
             }
         }
 
@@ -333,12 +355,9 @@ enum ScreenCapturer {
         guard let sym = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage") else { return nil }
         let fn = unsafeBitCast(sym, to: LegacyWinCaptureFn.self)
         let listOpt = CGWindowListOption.optionIncludingWindow.rawValue
-        let imgOpt: UInt32 = (backdropStyle != .none) ? CGWindowImageOption.boundsIgnoreFraming.rawValue : 0
+        let imgOpt: UInt32 = includeNativeShadow ? 0 : CGWindowImageOption.boundsIgnoreFraming.rawValue
         guard let raw = fn(.null, listOpt, windowID, imgOpt)?.takeRetainedValue() else { return nil }
-        if backdropStyle != .none {
-            return BackdropBeautifier.apply(to: raw, style: backdropStyle, imageScale: scale, innerCornerRadiusPt: 12)
-        }
-        return raw
+        return (raw, false)
     }
 }
 

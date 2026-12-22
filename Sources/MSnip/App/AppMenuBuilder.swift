@@ -27,7 +27,7 @@ extension AppController {
             key: combo?.menuKeyEquivalent ?? "", mods: combo?.cocoaModifierMask ?? [], toolTip: toolTip
         )
         if let combo, combo.isDoubleTap {
-            item.badge = NSMenuItemBadge(string: combo.displayString)
+            AppKitCompatibility.setDoubleTapShortcutBadge(combo.displayString, on: item)
         }
         return item
     }

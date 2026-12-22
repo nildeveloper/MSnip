@@ -485,7 +485,6 @@ final class OverlayAutoSnapState {
     var spring = SnapSpring()
     var lastSpringTick: CFTimeInterval = 0
     var springOmega: CGFloat = 52.0
-    var vsyncLink: CADisplayLink?
     var lastPolledScreenPoint: CGPoint?
 
     func hoveredRect(hasSelection: Bool) -> CGRect? {

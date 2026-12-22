@@ -13,6 +13,7 @@ final class UpdateChecker {
         case upToDate
         case available(ReleaseInfo)
         case failed
+        case disabled
     }
 
     /// 已知可用的新版本（启动时从上次检查结果恢复）；变化时回调 onAvailabilityChanged 同步菜单与设置窗顶栏
@@ -54,8 +55,13 @@ final class UpdateChecker {
     }
     static let homebrewUpgradeCommand = "brew upgrade --cask msnip"
 
+    // Fork 发布策略：官方包最低 macOS 14，不能让 Ventura 安装不兼容的更新。
+    private static var supportsOfficialUpdates: Bool {
+        ProcessInfo.processInfo.isOperatingSystemAtLeast(OperatingSystemVersion(majorVersion: 14, minorVersion: 0, patchVersion: 0))
+    }
+
     func start() {
-        guard currentVersion != nil else { return }
+        guard Self.supportsOfficialUpdates, currentVersion != nil else { return }
         restoreLastResult()
     }
 
@@ -78,7 +84,7 @@ final class UpdateChecker {
     }
 
     func canInstallInPlace(for release: ReleaseInfo) -> Bool {
-        guard !Self.installedViaHomebrew, currentVersion != nil, release.asset != nil else { return false }
+        guard Self.supportsOfficialUpdates, !Self.installedViaHomebrew, currentVersion != nil, release.asset != nil else { return false }
         let appURL = Bundle.main.bundleURL
         guard UpdateCheck.isSelfReplaceable(bundlePath: appURL.path) else { return false }
         let fm = FileManager.default
@@ -87,6 +93,7 @@ final class UpdateChecker {
     }
 
     func check(userInitiated: Bool, completion: ((Outcome) -> Void)? = nil) {
+        guard Self.supportsOfficialUpdates else { completion?(.disabled); return }
         if let completion { pendingCompletions.append(completion) }
         guard !isChecking else { return }
         guard let currentVersion else { finish(.failed); return }
@@ -135,6 +142,10 @@ final class UpdateChecker {
 
     /// 统一更新入口：点击更新前若缓存超过新鲜期先核对一次 `releases/latest` 防止安装过时包；直接下载版可写时原地原子替换，Homebrew 或受限路径回退发布页
     func performUpdate() {
+        guard Self.supportsOfficialUpdates else {
+            ToastHUD.show(message: L("macOS 13 兼容版已停用官方更新"), essential: true)
+            return
+        }
         if Self.installedViaHomebrew {
             openReleasePage()
             return
@@ -176,6 +187,8 @@ final class UpdateChecker {
                 self.executeUpdate(for: latest)
             case .upToDate:
                 ToastHUD.show(message: L("✓ 已是最新版本（%@）", self.currentVersion ?? "-"), essential: true)
+            case .disabled:
+                ToastHUD.show(message: L("macOS 13 兼容版已停用官方更新"), essential: true)
             case .failed:
                 if let fallback {
                     self.executeUpdate(for: fallback)
@@ -469,7 +482,7 @@ final class UpdateChecker {
         case .upToDate:
             defaults.set(Date().timeIntervalSince1970, forKey: Key.lastCheckedAt)
             setAvailable(nil)
-        case .failed:
+        case .failed, .disabled:
             break
         }
         let completions = pendingCompletions

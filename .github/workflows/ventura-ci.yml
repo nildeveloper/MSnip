@@ -1,0 +1,157 @@
+name: Ventura CI
+run-name: ${{ inputs.release_tag || format('Ventura CI · {0}', github.ref_name) }}
+
+# 显式调度：测试和发版共用同一次双架构构建，避免 push + dispatch 重复打包。
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: '可选：创建 Ventura 草稿 Release（例如 ventura-v1.5.3 或 ventura-v1.5.3-r1）'
+        type: string
+        required: false
+      expected_sha:
+        description: '同步任务传入的预期提交 SHA（手动构建可留空）'
+        type: string
+        required: false
+
+concurrency:
+  group: ventura-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    if: github.repository == 'nildeveloper/MSnip' && github.ref == 'refs/heads/feat/ventura-support'
+    runs-on: macos-26-intel
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate Ventura release request
+        if: inputs.release_tag != ''
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+        run: |
+          [[ -z "$EXPECTED_SHA" || "$EXPECTED_SHA" == "$GITHUB_SHA" ]] || { echo "::error::候选提交已变化，拒绝发版"; exit 1; }
+          [[ "$RELEASE_TAG" =~ ^ventura-v([0-9]+(\.[0-9]+)*)(-r[1-9][0-9]*)?$ ]] || { echo "::error::不支持的 Ventura 标签格式"; exit 1; }
+          TAG_VERSION="${BASH_REMATCH[1]}"
+          VERSION="$(sed -n 's/^VERSION="\(.*\)"$/\1/p' scripts/bundle.sh)"
+          [[ "$VERSION" == "$TAG_VERSION" ]] || { echo "::error::Release 标签与构建版本不一致"; exit 1; }
+
+      - name: Show toolchain
+        run: |
+          xcodebuild -version
+          swift --version
+          echo "macOS SDK $(xcrun --show-sdk-version)"
+
+      - name: Check file line count limit (<= 800 lines)
+        run: |
+          while IFS= read -r f; do
+            n=$(wc -l < "$f" | tr -d ' ')
+            if [ "$n" -gt 800 ]; then
+              echo "::error file=$f::File exceeds 800 lines ($n lines)"
+              exit 1
+            fi
+          done < <(find Sources -name '*.swift')
+
+      # 先验证小型平台适配模块，失败时不消耗后续全量构建和单测时间。
+      - name: Check platform adapters
+        run: bash scripts/test-platform-compatibility.sh
+
+      - name: Check local installer
+        run: bash scripts/test-install.sh
+
+      - name: Run Unit Tests
+        run: swift run MSnipTests
+
+      - name: Package Apple silicon
+        run: |
+          mkdir -p packages
+          bash scripts/bundle.sh --arch arm64
+          cp dist/MSnip-v*-macOS-arm64.zip packages/
+
+      - name: Package Intel
+        run: |
+          bash scripts/bundle.sh --arch x86_64
+          cp dist/MSnip-v*-macOS-x86_64.zip packages/
+
+      - name: Compute package checksums
+        run: |
+          cd packages
+          for zip in *.zip; do
+            shasum -a 256 "$zip" > "$zip.sha256"
+          done
+
+      - name: Upload Apple silicon package
+        uses: actions/upload-artifact@v4
+        with:
+          name: MSnip-macOS-arm64
+          path: |
+            packages/*-arm64.zip
+            packages/*-arm64.zip.sha256
+          if-no-files-found: error
+
+      - name: Upload Intel package
+        uses: actions/upload-artifact@v4
+        with:
+          name: MSnip-macOS-x86_64
+          path: |
+            packages/*-x86_64.zip
+            packages/*-x86_64.zip.sha256
+          if-no-files-found: error
+
+  ventura-draft:
+    # build-and-test 已限定仓库和分支；成功且提供标签时才创建草稿。
+    if: inputs.release_tag != ''
+    needs: build-and-test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: MSnip-macOS-*
+          path: packages
+          merge-multiple: true
+
+      - name: Create immutable draft with separate architecture assets
+        working-directory: packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_TAG" =~ ^ventura-v([0-9]+(\.[0-9]+)*)(-r[1-9][0-9]*)?$ ]] || { echo "::error::不支持的 Ventura 标签格式"; exit 1; }
+          VERSION="${BASH_REMATCH[1]}"
+          ARM="MSnip-v$VERSION-macOS-arm64.zip"
+          INTEL="MSnip-v$VERSION-macOS-x86_64.zip"
+          # 不从制品的校验清单读取任意路径，只核对两个明确的文件。
+          for ZIP in "$ARM" "$INTEL"; do
+            test -s "$ZIP" || { echo "::error::缺少 $ZIP"; exit 1; }
+            sha256sum "$ZIP" | diff - "$ZIP.sha256" || { echo "::error::$ZIP SHA-256 不匹配"; exit 1; }
+          done
+          sha256sum "$ARM" "$INTEL" > SHA256SUMS.txt
+
+          # 草稿和正式 Release 均不覆盖；重打包用新的 -rN 标签。
+          EXISTING="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[].tag_name')"
+          if grep -Fxq "$RELEASE_TAG" <<< "$EXISTING"; then
+            echo "::error::Release $RELEASE_TAG 已存在，不能覆盖"
+            exit 1
+          fi
+          TAG_EXISTS="$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$RELEASE_TAG" | jq --arg tag "$RELEASE_TAG" '[.[] | select(.ref == ("refs/tags/" + $tag))] | length')"
+          [[ "$TAG_EXISTS" == 0 ]] || { echo "::error::标签已存在，拒绝覆盖"; exit 1; }
+          {
+            echo "MSnip $VERSION · macOS 13+ Ventura 兼容版"
+            echo
+            echo "构建提交：$GITHUB_SHA"
+            echo "Apple silicon / Intel 独立安装包，附 SHA-256。"
+            echo "安装包使用 ad-hoc 签名，未进行 Apple 公证。自用升级建议在本机用固定证书重新签名。"
+            echo "请先真机验证，再发布此草稿。"
+          } > notes.md
+          gh release create "$RELEASE_TAG" "$ARM" "$INTEL" SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft \
+            --title "MSnip $VERSION · Ventura ($RELEASE_TAG)" --notes-file notes.md

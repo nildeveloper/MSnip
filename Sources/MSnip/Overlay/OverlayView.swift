@@ -99,6 +99,7 @@ final class OverlayView: NSView, NSTextFieldDelegate {
 
     // 自动矩阵识别内聚状态
     var autoSnap = OverlayAutoSnapState()
+    let refreshDriver = OverlayRefreshDriver()
     var hoveredAutoRect: CGRect? { autoSnap.hoveredRect(hasSelection: selection != nil) }
 
     // 取色放大镜、快捷键提示与选区增强状态

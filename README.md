@@ -21,6 +21,8 @@ Capture scrolling pages, pin screenshots, extract text offline, or translate it 
 
 </div>
 
+> **macOS 13 Ventura fork:** download the separate architecture packages from [this fork's Releases](https://github.com/nildeveloper/MSnip/releases), and see [maintenance and signed installation](docs/VENTURA.md). The upstream installation links below are for macOS 14+.
+
 [![MSnip captures an error, masks an API key and email address, translates the message, and pastes the PNG path into Terminal](docs/showcase/hero-en.gif)](https://msnip.online/en/)
 
 <p align="center"><sub>Capture an error with <code>⌥A</code>, redact secrets, and translate it. Copy once, then use <code>⌘V</code> to paste the PNG path in Terminal or the image in chat.</sub></p>
@@ -337,7 +339,8 @@ MSnip requires no account and collects no usage analytics. Captures stay on your
 - Online translation (including built-in keyless Google Translate), AI Polish or Explain, cloud OCR, and cloud formula recognition send the text or image needed for the task to the selected service.
 - When you choose **Search** on the selection action bar, MSnip combines the selected text into one line and sends the first 300 characters through your default browser to Bing (default), Google, or Baidu. Selecting text alone never starts a search. To disable it, uncheck **Search** under **Settings › OCR & Translate › Selection › Selection bar actions**. **Open Link** visits the selected URL in your default browser.
 - The math window loads a pinned, integrity-checked version of KaTeX from jsDelivr. Loading the script does not upload the formula. Offline, MSnip uses MathML.
-- Opening Settings or expanding the menu bar can trigger a GitHub version check after a 10-minute cooldown. MSnip reuses the ETag and does not poll while idle.
+- Opening Settings or expanding the menu bar can trigger a GitHub version check after a 10-minute cooldown. MSnip reuses the ETag and does not poll while idle. Official update checks are disabled on Ventura.
+- In this Ventura fork, manually running `bash scripts/install.sh --latest` requests the fork's public GitHub Release metadata, ZIP and SHA-256 manifest. Signing is local; no P12, key, screenshot or application data is uploaded. See [Ventura maintenance and installation](docs/VENTURA.md).
 
 Local logs in `~/Library/Logs/MSnip` occupy about 1 MB or less and exclude screenshots, selected text, and keys. They are exported only when you click **Copy Diagnostics**.
 

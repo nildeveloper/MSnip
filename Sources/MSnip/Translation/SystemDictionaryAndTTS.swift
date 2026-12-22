@@ -102,17 +102,30 @@ final class SpeechPronouncer: NSObject, AVSpeechSynthesizerDelegate {
             return voice
         }
         // 通常无需枚举音色。系统没有对应的默认声音时，才在本机同语种候选中按音质选取。
-        let candidates = AVSpeechSynthesisVoice.speechVoices().map { v in
-            SpeechVoiceCandidate(
-                identifier: v.identifier,
-                language: v.language,
-                quality: v.quality.rawValue,
-                isNovelty: v.voiceTraits.contains(.isNoveltyVoice),
-                isPersonal: v.voiceTraits.contains(.isPersonalVoice)
-            )
-        }
+        let candidates = AVSpeechSynthesisVoice.speechVoices().map { Self.makeVoiceCandidate($0) }
         return SpeechVoiceSelector.bestVoiceIdentifier(for: langID, candidates: candidates)
             .flatMap { AVSpeechSynthesisVoice(identifier: $0) }
+    }
+
+    /// 在系统语音模型接入处适配 voiceTraits，选择算法始终使用统一的候选模型。
+    private static func makeVoiceCandidate(_ voice: AVSpeechSynthesisVoice) -> SpeechVoiceCandidate {
+        let isNovelty: Bool
+        let isPersonal: Bool
+        if #available(macOS 14.0, *) {
+            isNovelty = voice.voiceTraits.contains(.isNoveltyVoice)
+            isPersonal = voice.voiceTraits.contains(.isPersonalVoice)
+        } else {
+            // Ventura 无 voiceTraits；按标识尽量排除新奇音色（个人语音从 Sonoma 起支持）。
+            isNovelty = voice.identifier.lowercased().contains(".novelty.")
+            isPersonal = false
+        }
+        return SpeechVoiceCandidate(
+            identifier: voice.identifier,
+            language: voice.language,
+            quality: voice.quality.rawValue,
+            isNovelty: isNovelty,
+            isPersonal: isPersonal
+        )
     }
 
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didStart utterance: AVSpeechUtterance) {

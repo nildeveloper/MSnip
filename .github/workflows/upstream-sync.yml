@@ -1,0 +1,95 @@
+name: Track upstream stable Release
+
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: upstream-ventura-sync
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  sync:
+    # schedule 仅从默认分支触发；保持 main 纯上游，默认分支设为兼容分支。
+    if: github.repository == 'nildeveloper/MSnip' && github.ref == 'refs/heads/feat/ventura-support'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      UPSTREAM_REPO: xy-tuoren/MSnip
+      COMPAT_BRANCH: feat/ventura-support
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feat/ventura-support
+          fetch-depth: 0
+
+      - name: Sync latest stable upstream tag and dispatch CI
+        run: |
+          set -euo pipefail
+          # main 只允许快进至上游 main，不合并任何 Fork 改动。
+          git fetch --no-tags origin refs/heads/main
+          MAIN_SHA="$(git rev-parse FETCH_HEAD)"
+          git fetch --no-tags "https://github.com/$UPSTREAM_REPO.git" refs/heads/main
+          UPSTREAM_MAIN="$(git rev-parse FETCH_HEAD)"
+          git merge-base --is-ancestor "$MAIN_SHA" "$UPSTREAM_MAIN" || { echo "::error::Fork main 已偏离上游，请人工处理"; exit 1; }
+          if [[ "$MAIN_SHA" != "$UPSTREAM_MAIN" ]]; then
+            if git diff --quiet "$MAIN_SHA" "$UPSTREAM_MAIN" -- .github/workflows; then
+              git push origin "$UPSTREAM_MAIN:refs/heads/main"
+            else
+              echo "::warning::上游 main 含 workflow 变更，请手动同步 main"
+            fi
+          fi
+
+          UPSTREAM_TAG="$(gh api "repos/$UPSTREAM_REPO/releases/latest" --jq .tag_name)"
+          [[ "$UPSTREAM_TAG" =~ ^v[0-9]+(\.[0-9]+)*$ ]] || { echo "::error::上游版本标签格式不受支持"; exit 1; }
+          RELEASE_TAG="ventura-$UPSTREAM_TAG"
+
+          EXISTING="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[].tag_name')"
+          if grep -Fxq "$RELEASE_TAG" <<< "$EXISTING"; then
+            echo "$RELEASE_TAG 已存在（含草稿），无需同步打包"
+            exit 0
+          fi
+
+          git fetch --no-tags "https://github.com/$UPSTREAM_REPO.git" "refs/tags/$UPSTREAM_TAG"
+          UPSTREAM_SHA="$(git rev-parse 'FETCH_HEAD^{commit}')"
+          BEFORE="$(git rev-parse HEAD)"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          if ! git merge --no-edit "$UPSTREAM_SHA"; then
+            git merge --abort || true
+            echo "::error::上游 $UPSTREAM_TAG 与 Ventura 兼容分支存在冲突，请手动处理"
+            exit 1
+          fi
+
+          VERSION="$(sed -n 's/^VERSION="\(.*\)"$/\1/p' scripts/bundle.sh)"
+          [[ "v$VERSION" == "$UPSTREAM_TAG" ]] || { echo "::error::兼容分支构建版本与上游正式标签不一致"; exit 1; }
+
+          # 不自动引入 upstream workflow 变化，也避免推送权限不足造成模糊状态。
+          if ! git diff --quiet "$BEFORE" HEAD -- .github/workflows; then
+            echo "::error::上游包含工作流变更，请审查后手动合并"
+            exit 1
+          fi
+
+          SHA="$(git rev-parse HEAD)"
+          if [[ "$SHA" != "$BEFORE" ]]; then
+            git push origin "HEAD:refs/heads/$COMPAT_BRANCH"
+          fi
+
+          # 不因没有草稿就对同一提交每日重复消耗 macOS Runner。
+          RUNS="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ventura-ci.yml --branch "$COMPAT_BRANCH" \
+            --event workflow_dispatch --limit 100 --json headSha,displayTitle,status,conclusion)"
+          MATCH="$(jq --arg sha "$SHA" --arg tag "$RELEASE_TAG" '[.[] | select(.headSha == $sha and .displayTitle == $tag)] | length' <<< "$RUNS")"
+          if [[ "$MATCH" != 0 ]]; then
+            echo "该提交 / 版本已经调度过；若失败，请从 Actions 手动重试。"
+            exit 0
+          fi
+
+          # GITHUB_TOKEN 推送不会触发 push CI，显式调度且绑定预期 SHA。
+          gh workflow run ventura-ci.yml --repo "$GITHUB_REPOSITORY" --ref "$COMPAT_BRANCH" \
+            -f "release_tag=$RELEASE_TAG" -f "expected_sha=$SHA"

@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 source scripts/release-build.sh
 work="$(mktemp -d "${TMPDIR:-/tmp}/msnip-guard.XXXXXXXX")"
 trap 'rm -rf "$work"' EXIT
-triple="$(uname -m)-apple-macosx14.0"
+triple="$(uname -m)-apple-macosx$(macos_deployment_target)"
 fixture="$work/fixture"
 app="$fixture/Sources/MSnip"
 core="$fixture/Sources/MSnipCore"

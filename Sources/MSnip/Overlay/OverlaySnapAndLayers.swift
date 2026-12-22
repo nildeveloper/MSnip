@@ -231,24 +231,20 @@ extension OverlayView {
         }
     }
 
-    /// 启动统一 VSync 驱动循环（`CADisplayLink` 锁定屏幕最高刷新率，每帧直读实时硬件指针 `NSEvent.mouseLocation`，消除非激活面板事件队列拖尾）
+    /// 每帧直读实时硬件指针，刷新时钟由 OverlayRefreshDriver 管理。
     func startOverlayVSync() {
-        guard autoSnap.vsyncLink == nil else { return }
-        let link = self.displayLink(target: self, selector: #selector(onOverlayVSyncTick(_:)))
-        let maxFPS = Float(max(60, snapshot.screen.maximumFramesPerSecond))
-        link.preferredFrameRateRange = CAFrameRateRange(minimum: maxFPS, maximum: maxFPS, preferred: maxFPS)
-        link.add(to: .main, forMode: .common)
-        autoSnap.vsyncLink = link
+        refreshDriver.start(in: self, framesPerSecond: max(60, snapshot.screen.maximumFramesPerSecond)) { [weak self] in
+            self?.stepOverlayVSync()
+        }
     }
 
     func stopOverlayVSync() {
         stopSnapGlide(cancelPendingQuery: true)
-        autoSnap.vsyncLink?.invalidate()
-        autoSnap.vsyncLink = nil
+        refreshDriver.stop()
         autoSnap.lastPolledScreenPoint = nil
     }
 
-    var isOverlayVSyncActive: Bool { autoSnap.vsyncLink != nil }
+    var isOverlayVSyncActive: Bool { refreshDriver.isRunning }
 
     func stopSnapGlide(cancelPendingQuery: Bool = true) {
         if cancelPendingQuery {
@@ -281,10 +277,6 @@ extension OverlayView {
             guard let self, self.selection == nil, self.dragOp == nil else { return }
             self.refreshAutoSnapAtCurrentMouse()
         }
-    }
-
-    @objc private func onOverlayVSyncTick(_ link: CADisplayLink) {
-        stepOverlayVSync()
     }
 
     private func stepOverlayVSync() {
