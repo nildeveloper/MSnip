@@ -19,25 +19,57 @@ reject release_version 'ventura-v1.5.3/other'
 reject zip_version MSnip-v1.5.3-macOS-x86_64.zip arm64
 reject zip_version random.zip arm64
 
-# 模拟 GitHub 下载，核对 Fork、版本和架构，不产生网络请求。
+# 模拟公开 Release 网页重定向及下载，不访问网络。
 (
     mkdir "$work/download"
-    download_file() {
+    github_curl() {
         printf '%s\n' "$1" >> "$work/download/urls"
         case "$1" in
-            https://api.github.com/repos/nildeveloper/MSnip/releases/latest)
-                printf '{"tag_name":"%s"}\n' "${MOCK_RELEASE:-ventura-v1.5.3-r2}" > "$2" ;;
-            https://github.com/nildeveloper/MSnip/releases/download/ventura-v1.5.3-r2/SHA256SUMS.txt|https://github.com/nildeveloper/MSnip/releases/download/ventura-v1.5.3-r2/MSnip-v1.5.3-macOS-x86_64.zip)
-                printf 'fixture' > "$2" ;;
+            https://github.com/nildeveloper/MSnip/releases/latest)
+                [[ "$*" == *'-w %{url_effective}' ]] || return 1
+                [[ "${MOCK_HTTP_FAIL:-0}" == 0 ]] || return 22
+                printf '%s' "${MOCK_RELEASE_URL:-https://github.com/nildeveloper/MSnip/releases/tag/ventura-v1.5.3-r2}" ;;
+            https://github.com/nildeveloper/MSnip/releases/download/ventura-v1.5.3-r2/SHA256SUMS.txt|https://github.com/nildeveloper/MSnip/releases/download/ventura-v1.5.3-r2/MSnip-v1.5.3-macOS-x86_64.zip|https://github.com/nildeveloper/MSnip/releases/download/ventura-v1.5.3-r2/MSnip-v1.5.3-macOS-arm64.zip)
+                [[ "$2" == -o ]] || return 1
+                printf 'fixture' > "$3" ;;
             *) fail "Unexpected download URL" ;;
         esac
     }
-    [[ "$(download_latest "$work/download" x86_64)" == "$work/download/MSnip-v1.5.3-macOS-x86_64.zip" ]]
-    [[ "$(wc -l < "$work/download/urls" | tr -d ' ')" == 3 ]]
-    MOCK_RELEASE=v1.5.3
+    for arch in arm64 x86_64; do
+        [[ "$(download_latest "$work/download" "$arch")" == "$work/download/MSnip-v1.5.3-macOS-$arch.zip" ]]
+    done
+    [[ "$(wc -l < "$work/download/urls" | tr -d ' ')" == 6 ]]
+    for MOCK_RELEASE_URL in \
+        https://github.com/nildeveloper/MSnip/releases \
+        https://github.com/nildeveloper/MSnip/releases/tag/v1.5.3 \
+        https://github.com/other/MSnip/releases/tag/ventura-v1.5.3 \
+        https://github.com/nildeveloper/MSnip/releases/tag/ventura-v1.5.3/other; do
+        reject download_latest "$work/download" arm64
+    done
+    MOCK_HTTP_FAIL=1
     reject download_latest "$work/download" arm64
-    [[ "$(wc -l < "$work/download/urls" | tr -d ' ')" == 4 ]]
+    [[ "$(wc -l < "$work/download/urls" | tr -d ' ')" == 11 ]]
 )
+
+# 从管道运行时没有 BASH_SOURCE 文件路径；无参数默认更新，--rebuild 须在源码仓库内。
+repo="$ROOT_DIR"
+(cd "$work" && cat "$repo/scripts/install.sh" | bash -s -- --help) | grep -q '默认 --latest'
+if (cd "$work" && cat "$repo/scripts/install.sh" | bash -s -- --rebuild) > "$work/rebuild.log" 2>&1; then
+    fail "管道模式不能重编源码"; exit 1
+fi
+grep -q '本地源码仓库' "$work/rebuild.log"
+# 默认入口用模拟网络失败在下载阶段停止，不读取真实证书，也不会安装。
+cat > "$work/pipe-env" <<'MOCK'
+security() { printf '  1) AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA "MSnip Local Signer"\n'; }
+curl() {
+    printf 'mock latest request: %s\n' "$*" >&2
+    return 22
+}
+MOCK
+if (cd "$work" && cat "$repo/scripts/install.sh" | MSNIP_SIGN_IDENTITY=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA BASH_ENV="$work/pipe-env" bash) > "$work/pipe.log" 2>&1; then
+    fail "模拟下载失败未停止"; exit 1
+fi
+grep -q 'mock latest request:.*https://github.com/nildeveloper/MSnip/releases/latest' "$work/pipe.log"
 
 # 模拟有效 identity 列表，不触碰实际证书或私钥。
 A=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA

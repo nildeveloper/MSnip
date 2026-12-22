@@ -340,7 +340,7 @@ MSnip requires no account and collects no usage analytics. Captures stay on your
 - When you choose **Search** on the selection action bar, MSnip combines the selected text into one line and sends the first 300 characters through your default browser to Bing (default), Google, or Baidu. Selecting text alone never starts a search. To disable it, uncheck **Search** under **Settings › OCR & Translate › Selection › Selection bar actions**. **Open Link** visits the selected URL in your default browser.
 - The math window loads a pinned, integrity-checked version of KaTeX from jsDelivr. Loading the script does not upload the formula. Offline, MSnip uses MathML.
 - Opening Settings or expanding the menu bar can trigger a GitHub version check after a 10-minute cooldown. MSnip reuses the ETag and does not poll while idle. Official update checks are disabled on Ventura.
-- In this Ventura fork, manually running `bash scripts/install.sh --latest` requests the fork's public GitHub Release metadata, ZIP and SHA-256 manifest. Signing is local; no P12, key, screenshot or application data is uploaded. See [Ventura maintenance and installation](docs/VENTURA.md).
+- In this Ventura fork, the one-line installer fetches the script from GitHub. When manually updating (including `bash scripts/install.sh --latest`), the script follows the fork's public latest Release page and downloads its ZIP and SHA-256 manifest without the REST API. Signing is local; no P12, key, screenshot or application data is uploaded. See [Ventura maintenance and installation](docs/VENTURA.md).
 
 Local logs in `~/Library/Logs/MSnip` occupy about 1 MB or less and exclude screenshots, selected text, and keys. They are exported only when you click **Copy Diagnostics**.
 

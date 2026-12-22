@@ -341,7 +341,7 @@ MSnip 无需账号，不收集使用统计。截图默认保存在本机。以�
 - 点击划词工具条的「搜索」时，MSnip 将选中文字合并成一行，取前 300 个字符，通过默认浏览器发送给 Bing（默认）、Google 或百度。单纯划词不会发起搜索。在「设置 › 识字与翻译 › 划词 › 划词工具条动作」取消勾选「搜索」即可关闭。点击「打开链接」会在默认浏览器中访问所选网址。
 - 打开公式窗口时，MSnip 会从 jsDelivr 加载固定版本、带完整性校验的 KaTeX 脚本。加载脚本不上传公式，离线时使用 MathML。
 - 打开设置或展开菜单栏时，若距上次检查已超过 10 分钟，MSnip 会向 GitHub 查询最新版本。检查会复用 ETag，空闲时不轮询。Ventura 已停用官方更新检查。
-- 本 Ventura Fork 手动运行 `bash scripts/install.sh --latest` 时会查询本仓库的公开 GitHub Release 并下载安装包与 SHA-256 清单。签名在本机完成，不上传 P12、私钥、截图或应用数据，详见 [Ventura 维护与安装](docs/VENTURA.md)。
+- 本 Ventura Fork 的一键安装命令会从 GitHub 下载脚本。手动更新时（包括 `bash scripts/install.sh --latest`），脚本跟随本仓库公开 Release 网页重定向并下载安装包与 SHA-256 清单，不调用 REST API。签名在本机完成，不上传 P12、私钥、截图或应用数据，详见 [Ventura 维护与安装](docs/VENTURA.md)。
 
 本地日志位于 `~/Library/Logs/MSnip`，约 1 MB 以内，不含截图、选中文字或密钥。点击「复制诊断信息」才会导出。
 

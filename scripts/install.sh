@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT_DIR=""
+if [[ -n "${BASH_SOURCE[0]:-}" ]]; then
+    ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+fi
 APP_NAME="MSnip"
 BUNDLE_ID="top.xy.msnip"
 FORK_REPO="nildeveloper/MSnip"
@@ -11,7 +14,7 @@ LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchS
 fail() { echo "❌ $*" >&2; return 1; }
 
 usage() {
-    echo "用法: bash scripts/install.sh [--rebuild | --latest | --from-zip ZIP [SHA256SUMS.txt]]"
+    echo "用法: bash scripts/install.sh [--latest | --from-zip ZIP [SHA256SUMS.txt] | --rebuild]（默认 --latest）"
     echo "通过 MSNIP_SIGN_IDENTITY 指定钥匙串中唯一的有效代码签名身份（指纹或完整名称）。"
 }
 
@@ -87,20 +90,22 @@ verify_zip_layout() {
     }
 }
 
-download_file() {
+github_curl() {
     curl --fail --silent --show-error --location --retry 2 --connect-timeout 15 --max-time 180 \
-        --proto '=https' --proto-redir '=https' "$1" -o "$2"
+        --proto '=https' --proto-redir '=https' "$@"
 }
 
 download_latest() {
-    local dir="$1" arch="$2" tag version name base
-    download_file "https://api.github.com/repos/$FORK_REPO/releases/latest" "$dir/release.json" || return 1
-    tag="$(/usr/bin/plutil -extract tag_name raw -o - "$dir/release.json")" || return 1
+    local dir="$1" arch="$2" root="https://github.com/$FORK_REPO" url tag version name base
+    # 公开 Release 页的重定向无需 API、Token 或 gh；草稿不会被公开 latest 选中。
+    url="$(github_curl "$root/releases/latest" -o /dev/null -w '%{url_effective}')" || return 1
+    tag="${url#"$root/releases/tag/"}"
+    [[ "$tag" != "$url" ]] || { fail "没有可用的正式 Ventura Release（草稿需先发布）"; return 1; }
     version="$(release_version "$tag")" || return 1
     name="MSnip-v$version-macOS-$arch.zip"
-    base="https://github.com/$FORK_REPO/releases/download/$tag"
-    download_file "$base/SHA256SUMS.txt" "$dir/SHA256SUMS.txt" || return 1
-    download_file "$base/$name" "$dir/$name" || return 1
+    base="$root/releases/download/$tag"
+    github_curl "$base/SHA256SUMS.txt" -o "$dir/SHA256SUMS.txt" || return 1
+    github_curl "$base/$name" -o "$dir/$name" || return 1
     printf '%s\n' "$dir/$name"
 }
 
@@ -195,13 +200,17 @@ replace_app() {
 }
 
 main() {
-    local mode="${1:---rebuild}" arch identity zip="" manifest="" version app
+    local mode="${1:---latest}" arch identity zip="" manifest="" version app
     case "$mode" in
         --help|-h) usage; return 0 ;;
         --rebuild|--latest) [[ $# -le 1 ]] || { usage; return 2; } ;;
         --from-zip) [[ $# -eq 2 || $# -eq 3 ]] || { usage; return 2; } ;;
         *) usage; return 2 ;;
     esac
+    if [[ "$mode" == --rebuild && ( -z "$ROOT_DIR" || ! -f "$ROOT_DIR/scripts/bundle.sh" ) ]]; then
+        fail "--rebuild 仅支持本地源码仓库，请使用 --latest 或 --from-zip"
+        return 1
+    fi
     arch="$(host_arch)"
     identity="$(resolve_signing_identity)"
     WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/msnip-install.XXXXXXXX")"
@@ -241,4 +250,4 @@ main() {
     if [[ "$mode" == --rebuild ]]; then rm -rf "$app"; fi
 }
 
-if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then main "$@"; fi
+if [[ -z "${BASH_SOURCE[0]:-}" || "${BASH_SOURCE[0]}" == "$0" ]]; then main "$@"; fi

@@ -27,7 +27,15 @@ security find-identity -v -p codesigning
 export MSNIP_SIGN_IDENTITY="你的证书指纹"
 ```
 
-环境变量可以存放在本机 shell 配置中。若没有显式指定，仅在存在唯一有效的 `MSnip Local Signer` 时使用它；身份不存在或不唯一则终止，不回退 ad-hoc。确保 P12 包含可用于 macOS 代码签名的私钥。
+将上面的 `export` 一次性加入 `~/.zshrc` 并执行 `source ~/.zshrc`；以后直接使用更新命令，无需每次选择证书。若没有显式指定，仅在存在唯一有效的 `MSnip Local Signer` 时使用它；身份不存在或不唯一则终止，不回退 ad-hoc。确保 P12 包含可用于 macOS 代码签名的私钥。
+
+日常一键更新（仅执行自己信任的仓库脚本）：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/nildeveloper/MSnip/feat/ventura-support/scripts/install.sh | bash
+```
+
+不需要 Clone 仓库、GitHub CLI、Token 或 GitHub REST API。无参数默认安装最新正式 Ventura Release；如需先审阅脚本，可下载后再执行 `bash install.sh --latest`。
 
 ```bash
 bash scripts/install.sh --latest
@@ -36,7 +44,7 @@ bash scripts/install.sh --from-zip /path/to/MSnip-v1.5.3-macOS-arm64.zip /path/t
 bash scripts/install.sh --rebuild
 ```
 
-- `--latest` 通过本 Fork 的最新正式 Release 标签按实际 CPU 架构下载 ZIP 与清单；若最新发布并非 `ventura-v*`，立即拒绝。草稿未发布时使用下载后的本地安装包。
+- `--latest`（默认）通过本 Fork 公开的 `/releases/latest` 网页重定向获取正式标签，按实际 CPU 架构下载 ZIP 与清单；若没有正式发布、重定向并非本仓库或标签并非 `ventura-v*`，立即拒绝。草稿未发布时使用下载后的本地安装包。
 - `--from-zip` 校验同目录的 `SHA256SUMS.txt` 或 ZIP 对应的 `.sha256` 制品，亦可显式提供从可信来源获得的清单。禁止安装没有可信 SHA-256 的 ZIP。
 - 不重编源码的模式仍使用 macOS 系统工具及已有 Command Line Tools（`lipo`、`vtool`），无需完整 Xcode。校验文件路径、签名、Bundle ID、版本、真实 Mach-O 架构及部署目标，再用固定身份和包自带的 entitlements 签名并验证。
 - 签名和准备新应用成功之前不会停止或覆盖旧版。覆盖及 `open` 失败时尽力恢复旧版，不自动修改应用数据、TCC 权限或系统安全策略。系统可能在首次更换签名身份时要求重新授权；后续保持一致签名身份及 designated requirement。启动命令返回成功不代表所有功能均已通过真机测试。
