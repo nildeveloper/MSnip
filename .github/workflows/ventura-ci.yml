@@ -6,13 +6,18 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: '可选：创建 Ventura 草稿 Release（例如 ventura-v1.5.3 或 ventura-v1.5.3-r1）'
+        description: '可选：生成 Ventura Release（例如 ventura-v1.5.4 或 ventura-v1.5.4-r1）'
         type: string
         required: false
       expected_sha:
-        description: '同步任务传入的预期提交 SHA（手动构建可留空）'
+        description: '预期提交 SHA（直接发布时必填）'
         type: string
         required: false
+      publish_release:
+        description: '明确授权：全部测试及双架构包校验成功后正式发布（默认仅草稿）'
+        type: boolean
+        required: false
+        default: false
 
 concurrency:
   group: ventura-ci-${{ github.ref }}
@@ -30,11 +35,13 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Validate Ventura release request
-        if: inputs.release_tag != ''
+        if: inputs.release_tag != '' || inputs.publish_release
         env:
           RELEASE_TAG: ${{ inputs.release_tag }}
           EXPECTED_SHA: ${{ inputs.expected_sha }}
+          PUBLISH_RELEASE: ${{ inputs.publish_release }}
         run: |
+          [[ "$PUBLISH_RELEASE" != true || -n "$EXPECTED_SHA" ]] || { echo "::error::正式发布必须指定候选 SHA"; exit 1; }
           [[ -z "$EXPECTED_SHA" || "$EXPECTED_SHA" == "$GITHUB_SHA" ]] || { echo "::error::候选提交已变化，拒绝发版"; exit 1; }
           [[ "$RELEASE_TAG" =~ ^ventura-v([0-9]+(\.[0-9]+)*)(-r[1-9][0-9]*)?$ ]] || { echo "::error::不支持的 Ventura 标签格式"; exit 1; }
           TAG_VERSION="${BASH_REMATCH[1]}"
@@ -118,11 +125,12 @@ jobs:
           path: packages
           merge-multiple: true
 
-      - name: Create immutable draft with separate architecture assets
+      - name: Create immutable release with separate architecture assets
         working-directory: packages
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.release_tag }}
+          PUBLISH_RELEASE: ${{ inputs.publish_release }}
         run: |
           set -euo pipefail
           [[ "$RELEASE_TAG" =~ ^ventura-v([0-9]+(\.[0-9]+)*)(-r[1-9][0-9]*)?$ ]] || { echo "::error::不支持的 Ventura 标签格式"; exit 1; }
@@ -150,8 +158,16 @@ jobs:
             echo "构建提交：$GITHUB_SHA"
             echo "Apple silicon / Intel 独立安装包，附 SHA-256。"
             echo "安装包使用 ad-hoc 签名，未进行 Apple 公证。自用升级建议在本机用固定证书重新签名。"
-            echo "请先真机验证，再发布此草稿。"
+            if [[ "$PUBLISH_RELEASE" == true ]]; then
+              echo "CI 测试及双架构校验已通过；新版本仍需 macOS 13 真机验证。"
+            else
+              echo "请先真机验证，再发布此草稿。"
+            fi
           } > notes.md
           gh release create "$RELEASE_TAG" "$ARM" "$INTEL" SHA256SUMS.txt \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft \
             --title "MSnip $VERSION · Ventura ($RELEASE_TAG)" --notes-file notes.md
+          # 只有明确授权的调度才正式发布，自动上游同步仍然只产草稿。
+          if [[ "$PUBLISH_RELEASE" == true ]]; then
+            gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+          fi

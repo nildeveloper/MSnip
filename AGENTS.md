@@ -72,6 +72,7 @@
 7. **自绘控件要能用旁白和键盘操作**：设置窗口的 Geek 控件在 `Settings/GeekControlAccessibility.swift` 里提供旁白的类型、名称、值与按下 / 增减动作，以及键盘操作（系统打开「键盘导航」后 Tab 可达并显示焦点环，空格 / 回车触发，分段与滑块用方向键；鼠标按下时不接收焦点，不打断正在编辑的输入框）。新增可交互的自绘控件要在这里补齐；没有文字的控件由 `GeekAccessibility.linkRowLabels` 自动配上同一行左侧的标签，配不上时显式 `setAccessibilityLabel`。`--debug-render-settings` 发现缺名称或键盘 / 旁白操作失效时以退出码 6 结束，并输出 `a11y-report-*.txt`（类型｜名称｜值）供核对配对是否正确。
 8. **联网要写进隐私说明**：除用户自己配置的云服务外，新增任何网络请求都要同步更新 README.md 与 README_ZH.md「会联网、上传截图或收集数据吗？」一节，并在设置里提供开关。
 9. **本机安装必须使用固定证书**：通过一键更新（默认 `--latest`）、`bash scripts/install.sh --rebuild` 或 `--from-zip`（可信 SHA-256 校验后重新签名）更新 `/Applications/MSnip.app`。缺失指定有效签名身份立即失败，不使用 ad-hoc 覆盖安装，不主动重置 TCC 权限。替换前验证签名与部署目标，失败恢复旧包。
+10. **全局通知样式统一**：所有应用内浮出通知（成功、失败、进度、扫码、划词复制、快存等）均通过 `ToastHUD` 统一使用标准圆角卡片样式（纯文字 44pt 高、带缩略图/按钮 64pt 高、左侧圆角方章）；禁止为个别入口单独引入紧凑胶囊等异形 Toast 变体。
 
 ### Release 反射限制与验证
 - `scripts/bundle.sh` 在临时目录里将 `Sources/MSnip` 和 `Sources/MSnipCore` 合并为一个模块，保留相对路径和所有导入。`MSnipCore` 的空模块只参与导入解析。两目录的 Swift 文件名须唯一，不要占用生成文件名 `BundledLocalization.swift`。日常开发和 Debug 单测仍是两个模块。

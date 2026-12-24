@@ -14,9 +14,9 @@
 - 通过 `GITHUB_TOKEN` 非强制推送兼容分支后，显式调度 `Ventura CI`，并绑定确切候选 SHA。已存在同名 Release（含草稿）或同一提交/标签已调度过时跳过，失败后手动重试，不重复消耗 macOS 构建额度。
 - 兼容分支 push 不自动启动 CI；从 Actions 显式调度 Ventura CI，留空 release_tag 只生成测试制品，填写 release_tag 则同一次构建生成草稿。两个架构分别上传至 `MSnip-macOS-arm64` 和 `MSnip-macOS-x86_64` Artifact，包含 ZIP 和对应 SHA-256。
 - 若 CI 是带 `release_tag` 的手动/自动调度，则双架构和各项测试全部成功后，由轻量 Linux Job 创建 **草稿** Release，不运行 Apple 公证，也不创建 Cask PR。公开包保持 ad-hoc 签名。发布资产包括两份独立的 ZIP 和 `SHA256SUMS.txt`。
-- 草稿和正式 Release 均不覆盖；同上游版本重新打包，使用 `ventura-v1.5.3-r1`、`-r2` 等不同标签。真机验证通过后才在 GitHub 发布草稿。已发布的下载链接及校验值不替换。
+- 草稿和正式 Release 均不覆盖；同上游版本重新打包，使用 `ventura-v1.5.3-r1`、`-r2` 等不同标签。自动同步默认仅草稿；真机验证后可在 GitHub 发布。若用户明确授权 CI 成功后直接发布，手动调度勾选 `publish_release` 并填写准确的 `expected_sha`，两个架构校验通过后标记为 Latest。已发布的下载链接及校验值不替换。
 
-首次发版或手动重试：Actions → Ventura CI → Run workflow → 选择 `feat/ventura-support`，填写与 `scripts/bundle.sh` 的 VERSION 一致的 `release_tag`（例：`ventura-v1.5.3`），`expected_sha` 留空即可使用当前分支 SHA。也可以填写具体 SHA，避免发布过期提交。上游 `ci.yml`、`release-tests.yml`、`release.yml` 保持原样；Fork 只新增 `ventura-ci.yml` 和 `upstream-sync.yml`。
+首次发版或手动重试：Actions → Ventura CI → Run workflow → 选择 `feat/ventura-support`，填写与 `scripts/bundle.sh` 的 VERSION 一致的 `release_tag`（例：`ventura-v1.5.3`），`expected_sha` 留空即可使用当前分支 SHA 创建草稿。直接发布必须同时填写具体 SHA 并启用 `publish_release`。上游 `ci.yml`、`release-tests.yml`、`release.yml` 保持原样；Fork 只新增 `ventura-ci.yml` 和 `upstream-sync.yml`。
 
 ## 本机固定签名安装
 
