@@ -43,21 +43,27 @@ public enum AnnotationRenderer {
         }
         // 优先渲染聚光灯压暗遮罩（多块聚光灯同时照亮各自焦点区域，其余标注叠加在其上方保持清晰）
         var spotlightRects: [CGRect] = []
+        var masks: [SolidRedaction] = []
         for (idx, item) in annotations.enumerated() where idx != skipIndex {
+            if let mask = SolidRedaction(item, scale: imageScale) { masks.append(mask) }
             if case .spotlight(let r) = item.payload, r.width >= 3, r.height >= 3 { spotlightRects.append(r) }
         }
+        if let draft, let mask = SolidRedaction(draft, scale: imageScale) { masks.append(mask) }
         if let draft, case .spotlight(let r) = draft.payload, r.width >= 3, r.height >= 3 {
             spotlightRects.append(r)
         }
         if !spotlightRects.isEmpty, let area = clipRect {
             drawSpotlightMask(in: ctx, area: area, cutouts: spotlightRects)
         }
+        let pixels = sampler.map { AnnotationPixels($0, masks: masks) }
         for (idx, item) in annotations.enumerated() where idx != skipIndex {
-            drawSingle(item, in: ctx, sampler: sampler, imageScale: imageScale, isDraft: false)
+            drawItem(item, in: ctx, sampler: pixels, imageScale: imageScale, isDraft: false)
         }
         if let draft {
-            drawSingle(draft, in: ctx, sampler: sampler, imageScale: imageScale, isDraft: true)
+            drawItem(draft, in: ctx, sampler: pixels, imageScale: imageScale, isDraft: true)
         }
+        // 无论标注顺序如何，遮挡范围最后都应为实色。多个遮挡框仍按文档顺序叠放。
+        for mask in masks { mask.fill(in: ctx, scale: imageScale) }
         ctx.restoreGState()
     }
 
@@ -84,6 +90,19 @@ public enum AnnotationRenderer {
         imageScale: CGFloat,
         isDraft: Bool = false
     ) {
+        if let mask = SolidRedaction(item, scale: imageScale) {
+            ctx.saveGState()
+            mask.fill(in: ctx, scale: imageScale)
+            ctx.restoreGState()
+            return
+        }
+        drawItem(item, in: ctx, sampler: sampler.map { AnnotationPixels($0, masks: []) },
+                 imageScale: imageScale, isDraft: isDraft)
+    }
+
+    private static func drawItem(_ item: Annotation, in ctx: CGContext, sampler: AnnotationPixels?,
+                                 imageScale: CGFloat, isDraft: Bool) {
+        if case .solidRedaction = item.payload { return }
         ctx.saveGState()
         ctx.setStrokeColor(item.style.color.cgColor)
         ctx.setFillColor(item.style.color.cgColor)
@@ -134,6 +153,7 @@ public enum AnnotationRenderer {
             AnnotationEffectsRenderer.drawHighlighter(points: pts, style: item.style, in: ctx, sampler: sampler, scale: imageScale)
         case .step(let center, let tail, let num):
             AnnotationEffectsRenderer.drawStepBadge(center: center, tail: tail, number: num, style: item.style, in: ctx)
+        case .solidRedaction: break // 统一在最后填充
         case .mosaic(let rect):
             AnnotationEffectsRenderer.drawMosaic(rect: rect, blockSize: item.style.mosaicBlockSize, in: ctx, sampler: sampler, scale: imageScale)
         case .gaussianBlur(let rect):
@@ -208,9 +228,12 @@ public enum AnnotationRenderer {
             space: colorSpace, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
         ) else { return nil }
 
-        if backdropStyle == .none, cornerRadiusPt > 0.5 {
-            let rPx = min(cornerRadiusPt * imageScale, CGFloat(min(outW, outH)) * 0.5)
-            ctx.addPath(CGPath(roundedRect: CGRect(x: 0, y: 0, width: outW, height: outH), cornerWidth: rPx, cornerHeight: rPx, transform: nil))
+        let hasMasks = annotations.contains { $0.sourceTool == .solidRedaction }
+        let output = CGRect(x: 0, y: 0, width: outW, height: outH)
+        let radius = min(cornerRadiusPt * imageScale, CGFloat(min(outW, outH)) * 0.5)
+        let rounded = backdropStyle == .none && cornerRadiusPt > 0.5
+        if rounded && !hasMasks {
+            ctx.addPath(CGPath(roundedRect: output, cornerWidth: radius, cornerHeight: radius, transform: nil))
             ctx.clip()
         }
 
@@ -222,13 +245,16 @@ public enum AnnotationRenderer {
         ctx.saveGState()
         ctx.translateBy(x: 0, y: CGFloat(outH))
         ctx.scaleBy(x: imageScale, y: -imageScale)
-        ctx.translateBy(x: -selection.minX, y: -selection.minY)
-        drawAnnotations(in: ctx, annotations: annotations, draft: nil, sampler: sampler, imageScale: imageScale, clipRect: selection)
+        // 底图已经裁到整数像素。遮挡也必须使用同一原点和边界，不能在半像素处裁掉遮挡的边。
+        let aligned = hasMasks ? pxRect.applying(CGAffineTransform(scaleX: 1 / imageScale, y: 1 / imageScale)) : selection
+        ctx.translateBy(x: -aligned.minX, y: -aligned.minY)
+        drawAnnotations(in: ctx, annotations: annotations, draft: nil, sampler: sampler, imageScale: imageScale, clipRect: aligned)
         ctx.restoreGState()
 
         // 3) 标注之上、圆角裁切之内绘制与预览像素级一致的快捷水印（按逻辑点等比放大至物理像素）
         if watermarkStyle != .none {
-            let isDark = watermarkIsDarkBg ?? CaptureWatermarkConfig.estimateIsDark(sampler: sampler, selection: selection, scale: imageScale)
+            let isDark = watermarkIsDarkBg ?? CaptureWatermarkConfig.estimateIsDark(
+                sampler: sampler, selection: selection, scale: imageScale, annotations: annotations)
             let logicalRect = CGRect(x: 0, y: 0, width: CGFloat(outW) / max(1.0, imageScale), height: CGFloat(outH) / max(1.0, imageScale))
             let effectiveCornerPt: CGFloat = backdropStyle == .none
                 ? cornerRadiusPt
@@ -248,6 +274,13 @@ public enum AnnotationRenderer {
             ctx.restoreGState()
         }
 
+        // 对合成图只裁一次圆角。逐层抗锯齿裁切会让原图在遮挡边缘参与混色。
+        if rounded && hasMasks {
+            ctx.addRect(output)
+            ctx.addPath(CGPath(roundedRect: output, cornerWidth: radius, cornerHeight: radius, transform: nil))
+            ctx.setBlendMode(.clear)
+            ctx.fillPath(using: .evenOdd)
+        }
         guard let rawCard = ctx.makeImage() else { return nil }
         return BackdropBeautifier.apply(
             to: rawCard, style: backdropStyle, imageScale: imageScale,
@@ -311,7 +344,7 @@ enum AnnotationEffectsRenderer {
         points: [CGPoint],
         style: AnnotationStyle,
         in ctx: CGContext,
-        sampler: PixelSampler? = nil,
+        sampler: AnnotationPixels? = nil,
         scale: CGFloat = 1.0
     ) {
         guard points.count >= 2 else { return }
@@ -510,6 +543,7 @@ private extension Array {
 extension AnnotationEffectsRenderer {
     private struct BlurCacheKey: Equatable {
         let samplerID: ObjectIdentifier
+        let masks: [SolidRedaction]
         let x: Int
         let y: Int
         let w: Int
@@ -520,8 +554,8 @@ extension AnnotationEffectsRenderer {
     private static let sRGBSpace = ColorSpaces.sRGB
 
     /// 与 `PixelSampler` 采样字节精确一致的色域，杜绝广色域屏偏灰及 HDR 回退栅格过饱和
-    private static func effectiveColorSpace(for sampler: PixelSampler) -> CGColorSpace {
-        sampler.samplingColorSpace
+    private static func effectiveColorSpace(for sampler: AnnotationPixels) -> CGColorSpace {
+        sampler.base.samplingColorSpace
     }
     private static let cacheLock = NSLock()
     private static var blurCacheKeys: [BlurCacheKey] = []
@@ -542,7 +576,7 @@ extension AnnotationEffectsRenderer {
         rect: CGRect,
         blockSize: CGFloat,
         in ctx: CGContext,
-        sampler: PixelSampler?,
+        sampler: AnnotationPixels?,
         scale: CGFloat
     ) {
         guard let sampler, rect.width > 0.5, rect.height > 0.5 else { return }
@@ -557,12 +591,13 @@ extension AnnotationEffectsRenderer {
                 let y = rect.minY + CGFloat(r) * step
                 let bh = min(step, rect.maxY - y)
                 let sampleY = Int(((y + bh * 0.5) * scale).rounded())
+                let row = sampler.row(sampleY)
                 let rowOffset = r * cols * 4
                 for c in 0..<cols {
                     let x = rect.minX + CGFloat(c) * step
                     let bw = min(step, rect.maxX - x)
                     let sampleX = Int(((x + bw * 0.5) * scale).rounded())
-                    let (cr, cg, cb) = sampler.sampleRGB(px: sampleX, py: sampleY)
+                    let (cr, cg, cb) = row.sampleRGB(px: sampleX, py: sampleY)
                     let idx = rowOffset + c * 4
                     base[idx] = UInt8(cr)
                     base[idx + 1] = UInt8(cg)
@@ -595,7 +630,7 @@ extension AnnotationEffectsRenderer {
         rect: CGRect,
         blockSize: CGFloat,
         in ctx: CGContext,
-        sampler: PixelSampler?,
+        sampler: AnnotationPixels?,
         scale: CGFloat,
         isDraft: Bool = false
     ) {
@@ -605,14 +640,14 @@ extension AnnotationEffectsRenderer {
             y: floor(rect.minY * scale),
             width: ceil(rect.width * scale),
             height: ceil(rect.height * scale)
-        ).intersection(CGRect(x: 0, y: 0, width: sampler.width, height: sampler.height))
+        ).intersection(CGRect(x: 0, y: 0, width: sampler.base.width, height: sampler.base.height))
 
         let fullW = Int(pxRect.width)
         let fullH = Int(pxRect.height)
         guard fullW >= 2, fullH >= 2 else { return }
         let blurRadiusPx = max(6.0, blockSize * 1.45 * scale)
         let key = BlurCacheKey(
-            samplerID: ObjectIdentifier(sampler),
+            samplerID: ObjectIdentifier(sampler.base), masks: sampler.masks.filter { $0.pixels.intersects(pxRect) },
             x: Int(pxRect.minX), y: Int(pxRect.minY),
             w: fullW, h: fullH,
             radius: Int(blurRadiusPx.rounded())
@@ -648,7 +683,12 @@ extension AnnotationEffectsRenderer {
                     blurCacheKeys.removeAll(keepingCapacity: true)
                     blurCacheImages.removeAll(keepingCapacity: true)
                 }
-                if let idx = blurCacheKeys.firstIndex(of: key) {
+                // 遮挡在同一片毛玻璃上移动时只留最后一份，避免每帧缓存一张大图。
+                if let idx = blurCacheKeys.firstIndex(where: {
+                    $0.samplerID == key.samplerID && $0.x == key.x && $0.y == key.y
+                        && $0.w == key.w && $0.h == key.h && $0.radius == key.radius
+                }) {
+                    blurCacheKeys[idx] = key
                     blurCacheImages[idx] = rendered
                 } else {
                     blurCacheKeys.append(key)
@@ -675,7 +715,7 @@ extension AnnotationEffectsRenderer {
     }
 
     private static func renderSIMDGaussianPatch(
-        sampler: PixelSampler,
+        sampler: AnnotationPixels,
         originX: Int,
         originY: Int,
         fullW: Int,
@@ -699,10 +739,11 @@ extension AnnotationEffectsRenderer {
             guard let base = ptrA.baseAddress else { return }
             for y in 0..<sh {
                 let sy = originY + min(fullH - 1, Int((Double(y) + 0.5) * stepY))
+                let row = sampler.row(sy)
                 let rOff = y * rowBytes
                 for x in 0..<sw {
                     let sx = originX + min(fullW - 1, Int((Double(x) + 0.5) * stepX))
-                    let (cr, cg, cb) = sampler.sampleRGB(px: sx, py: sy)
+                    let (cr, cg, cb) = row.sampleRGB(px: sx, py: sy)
                     let idx = rOff + x * 4
                     base[idx] = UInt8(cr)
                     base[idx + 1] = UInt8(cg)

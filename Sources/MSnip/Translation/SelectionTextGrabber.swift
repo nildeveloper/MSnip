@@ -575,6 +575,7 @@ enum SelectionTextGrabber {
 
     @discardableResult
     static func postSyntheticCommandKey(_ keyCode: Int, to pid: pid_t) -> Bool {
+        guard pid > 0 else { return false }
         let src = CGEventSource(stateID: .privateState)
         guard let down = CGEvent(keyboardEventSource: src, virtualKey: CGKeyCode(keyCode), keyDown: true),
               let up = CGEvent(keyboardEventSource: src, virtualKey: CGKeyCode(keyCode), keyDown: false) else {
@@ -584,9 +585,10 @@ enum SelectionTextGrabber {
         up.flags = .maskCommand
         down.setIntegerValueField(.eventSourceUserData, value: EditorPasteMonitor.syntheticPasteTag)
         up.setIntegerValueField(.eventSourceUserData, value: EditorPasteMonitor.syntheticPasteTag)
-        down.postToPid(pid)
-        up.postToPid(pid)
-        return true
+        return InputEventAccess.shared.post {
+            down.postToPid(pid)
+            up.postToPid(pid)
+        }
     }
 
     private static func snapshotPasteboard(_ pb: NSPasteboard) -> [PasteboardItemSnapshot]? {

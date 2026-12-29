@@ -80,7 +80,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMe
     weak var trackingRootMenu: NSMenu?
     var menuActivityToken: NSObjectProtocol?
     var statusBarMouseMonitor: Any?
-    private var lastObservedAXTrusted = false
+    private var lastInputAccess = (listen: false, post: false)
     private var axRefreshWorkItem: DispatchWorkItem?
 
     init(config: AppConfig = .load()) {
@@ -102,13 +102,92 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMe
             settings.saveCurrentWindowSize()
             settings.flushActiveSettingsPage()
         }
+        hotKeyManager.unregisterAll()
         selectionBubbleController.shutdown()
+        textTranslateSlot.loaded?.stopOutsideClickMonitor()
         VisionWorkerClient.shared.shutdown()
         config.flushPendingSave()
         historyRing.flushPendingWrites()
         ClipboardAndSave.flushPendingQuickSaves()
         MSnipLog.info(.app, "Terminate")
         MSnipLog.flush()
+    }
+
+    private func setUpInputProtection() {
+        let access = InputEventAccess.shared
+        lastInputAccess = access.permissions
+        access.onPostDenied = { [weak self] in
+            self?.refreshInputPermissions(.postDenied)
+        }
+        hotKeyManager.onTapFallback = { [weak self] in
+            self?.refreshInputPermissions(.tapFallback)
+        }
+        DistributedNotificationCenter.default().addObserver(
+            forName: NSNotification.Name("com.apple.accessibility.api"), object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.axRefreshWorkItem == nil else { return }
+                let work = DispatchWorkItem { [weak self] in
+                    MainActor.assumeIsolated {
+                        self?.axRefreshWorkItem = nil
+                        self?.refreshInputPermissions()
+                    }
+                }
+                self.axRefreshWorkItem = work
+                DispatchQueue.mainAfter(0.15, execute: work)
+            }
+        }
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refreshInputPermissions() }
+        }
+        guard Bundle.main.bundleURL.pathExtension == "app", let binary = Bundle.main.executableURL else { return }
+        let watching = access.observeUpdates(bundleURL: Bundle.main.bundleURL, executableURL: binary) { [weak self] in
+            guard let self else { return }
+            self.hotKeyManager.unregisterAll()
+            self.stopInputAssistance()
+            self.selectionBubbleController.shutdown()
+            self.textTranslateSlot.loaded?.stopOutsideClickMonitor()
+            MSnipLog.warning(.permission, "Application replaced; stopped input monitoring")
+            guard !self.updateChecker.isInstalling, !LocalCertificateSigner.isBusy else { return }
+            self.settingsSlot.loaded?.refreshShortcutsPageUI()
+            ToastHUD.show(message: L("应用文件已更换，全局热键已暂停，请重新打开 MSnip"), essential: true)
+        }
+        if !watching { MSnipLog.warning(.app, "Application replacement monitor unavailable") }
+    }
+
+    enum InputRefresh { case system, guide, postDenied, tapFallback }
+
+    /// 权限通知、唤醒和实际投递失败共用这一条路径。不要在录制热键或实测冲突时抢回注册。
+    func refreshInputPermissions(_ reason: InputRefresh = .system) {
+        let access = InputEventAccess.shared
+        guard !access.applicationReplaced else { return }
+        let current = reason == .postDenied ? (listen: access.canListen, post: false) : access.permissions
+        let changed = current != lastInputAccess
+        guard changed || reason != .system else { return }
+        if changed {
+            lastInputAccess = current
+            MSnipLog.info(.permission, "Input access changed: accessibility=\(current.listen) postEvent=\(current.post)")
+        }
+        if !current.post { stopInputAssistance() }
+        if !changed && reason == .postDenied { return }
+        let settings = settingsSlot.loaded
+        // Tap 回退时管理器已完成常规注册，不能再次解绑并抢占相同组合键。
+        if reason != .tapFallback, settings?.isRecordingHotKey != true, settings?.shortcutAudit.liveDetective.isListening != true {
+            let policy: HotKeyManager.TapPolicy = current.post ? .automatic : (current.listen ? .listenOnly : .disabled)
+            hotKeyManager.apply(config: config, tapPolicy: policy)
+        }
+        syncSelectionBubble()
+        rebuildMenu()
+        settings?.refreshPermissionsRows(accessibilityGranted: current.listen)
+        settings?.refreshOCRAndLatexUI()
+    }
+
+    private func stopInputAssistance() {
+        activeLongShot?.autoScroller.stop(restoreCursor: false)
+        activeLongShot?.borderView?.useLocalSelection()
+        SmartClipboardProjectionManager.shared.stopEditorMonitoring()
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -160,35 +239,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMe
         NotificationCenter.default.addObserver(forName: .msnipOpenTranslationSettings, object: nil, queue: .main) { [weak self] _ in
             runOnMain { [weak self] in self?.openTranslationSettings() }
         }
-        lastObservedAXTrusted = RegionDetector.checkAccessibilityPermission(prompt: false)
-        DistributedNotificationCenter.default().addObserver(
-            forName: NSNotification.Name("com.apple.accessibility.api"),
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                self.axRefreshWorkItem?.cancel()
-                let work = DispatchWorkItem { [weak self] in
-                    MainActor.assumeIsolated {
-                        guard let self else { return }
-                        self.axRefreshWorkItem = nil
-                        let axNow = RegionDetector.checkAccessibilityPermission(prompt: false)
-                        guard axNow != self.lastObservedAXTrusted else { return }
-                        self.lastObservedAXTrusted = axNow
-                        if self.settingsSlot.loaded?.isRecordingHotKey != true {
-                            self.hotKeyManager.apply(config: self.config)
-                        }
-                        self.syncSelectionBubble()
-                        self.rebuildMenu()
-                        self.settingsSlot.loaded?.refreshPermissionsRows()
-                        self.settingsSlot.loaded?.refreshOCRAndLatexUI()
-                    }
-                }
-                self.axRefreshWorkItem = work
-                DispatchQueue.mainAfter(0.15, execute: work)
-            }
-        }
+        setUpInputProtection()
         setupSelectionBubble()
         hotKeyManager.apply(config: config)
         if config.hotKeysEnabled && !hotKeyManager.failedActions.isEmpty {
@@ -416,6 +467,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMe
                 snapshots: snapshots,
                 regionDetector: regionDetector,
                 annotationSettings: self.annotationSettings,
+                captureTool: self.config.captureTool,
                 colorCopyFormat: self.config.colorCopyFormat,
                 showShortcutTips: self.config.showShortcutTips,
                 pinHint: pinCombo?.displayString ?? "",

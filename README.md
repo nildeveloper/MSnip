@@ -222,7 +222,7 @@ MSnip uses Swift and native macOS frameworks with no third-party dependencies. I
 
 | Feature | Default shortcuts |
 | --- | --- |
-| [Capture & annotate](https://msnip.online/en/guides/mac-screenshot-shortcuts/) | `⌥A` selects a region, window, or control. Choose from 12 markup tools or redact sensitive details offline. `⌥W` starts a timer. |
+| [Capture & annotate](https://msnip.online/en/guides/mac-screenshot-shortcuts/) | `⌥A` selects a region, window, or control. Choose from 13 markup tools or redact sensitive details offline. `⌥W` starts a timer. |
 | [Scrolling screenshots](https://msnip.online/en/guides/mac-scrolling-screenshot/) | `⌥F` lets you capture a page vertically or horizontally. Scroll manually or let MSnip scroll for you. |
 | [Pins & collages](https://msnip.online/en/guides/mac-pin-screenshot/) | After selecting a region, press `P` to pin it above other windows. Use `⌥Q` to combine images from the shelf. |
 | [OCR & LaTeX](https://msnip.online/en/guides/mac-ocr-latex-table/) | `⌥E` extracts text offline or copies a table as Markdown. For LaTeX, select an equation with `⌥A`, then press `⇧T`. |
@@ -233,7 +233,9 @@ MSnip uses Swift and native macOS frameworks with no third-party dependencies. I
 **Markup tips**
 
 - Select Line or Arrow and turn on polyline mode in the style bar. Click to start and add corners. Double-click or press `Return` to finish. Use `⌘Z` or `Delete` to remove the last point and `Esc` to discard the draft. Drag to draw a single segment.
-- Captures, pins, and image editors share colors and styles. MSnip remembers line width, text size, and redaction size separately. New captures start with the selection ready to adjust.
+- In **Settings → General → Default tool after selection**, pick a tool such as Rectangle or reuse the last tool. The default is **None**, so you can drag to move the selection. With a tool active, hold `Space` and drag to move it.
+- Captures, pins, and image editors share colors and styles. MSnip remembers line width, text size, and redaction size separately.
+- Choose **Solid redaction** in the Mosaic style bar. Pick black, white, or a custom color, then drag a box or click **Redact**. Copying or saving replaces the original pixels inside each box. Check the coverage before sharing, since automatic detection can miss sensitive details.
 
 <a id="install"></a>
 ## Direct Download & Permissions

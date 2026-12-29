@@ -632,14 +632,14 @@ extension PinAnnotationCanvasView {
         case .redo: selectedIndex = nil; _ = doc.redo(); needsDisplay = true; onDocStateChanged?()
         case .clearAnnotations: finishPolyline(cancel: true); doc.clearAll(); selectedIndex = nil; needsDisplay = true; onDocStateChanged?()
         case .autoRedact:
-            guard let img = baseImage else { return true }
-            let useBlur = (activeTool == .gaussianBlur), st = style, area = CGRect(origin: .zero, size: baseSize)
+            guard let img = baseImage, let tool = activeStyleTool, tool.isRedaction else { return true }
+            let st = style, area = CGRect(origin: .zero, size: baseSize)
             ToastHUD.show(message: L("正在离线扫描隐私敏感信息…"))
             Task { @MainActor [weak self] in
                 let boxes = await VisionTextExtractor.detectSensitiveBoxesOffMain(cgImage: img)
                 guard let self else { return }
                 guard !boxes.isEmpty else { ToastHUD.show(message: L("未检测到隐私敏感信息")); return }
-                self.doc.appendRedactionBoxes(boxes, in: area, useBlur: useBlur, style: st)
+                self.doc.appendRedactionBoxes(boxes, in: area, tool: tool, style: st)
                 self.needsDisplay = true; self.onDocStateChanged?()
                 ToastHUD.show(message: L("✓ 已一键遮盖 %@ 处隐私敏感信息", boxes.count))
             }

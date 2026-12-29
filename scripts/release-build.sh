@@ -35,6 +35,25 @@ prepare_release_imports() {
         -emit-module -emit-module-path "$dir/Imports/MSnipCore.swiftmodule" -
 }
 
+# macOS 14 的链接器将导入绑定写入 LC_DYLD_CHAINED_FIXUPS。普通 strip 后 nlist
+# 还保留一份符号名。仅在具备链式修正信息时移除副本，逐项核对 dyld 的导入和导出。
+strip_release_binary() {
+    local binary="$1" work="$2"
+    strip "$binary" 2>/dev/null || strip -x "$binary"
+    if ! otool -l "$binary" | awk '$1 == "cmd" && $2 == "LC_DYLD_CHAINED_FIXUPS" { found = 1 } END { exit !found }'; then
+        return 0
+    fi
+    xcrun dyld_info -imports -exports "$binary" > "$work/dyld-before"
+    strip -N "$binary"
+    xcrun dyld_info -validate_only "$binary" > /dev/null
+    xcrun dyld_info -imports -exports "$binary" > "$work/dyld-after"
+    if ! cmp -s "$work/dyld-before" "$work/dyld-after"; then
+        echo "  ❌ 裁剪符号表改变了动态链接信息" >&2
+        return 1
+    fi
+    echo "  ✓ 裁剪后已核对 dyld 的导入、导出和可加载性"
+}
+
 prepare_release_package() {
     local dir="$1" triple="$2"
     prepare_release_imports "$dir" "$triple"

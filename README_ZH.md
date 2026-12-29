@@ -222,7 +222,7 @@ brew install --cask xy-tuoren/msnip/msnip
 
 | 功能 | 默认快捷键 |
 | --- | --- |
-| [截图与标注](https://msnip.online/guides/mac-screenshot-shortcuts/) | `⌥A` 框选区域、窗口或控件，可用 12 种工具标注，也能在本机一键打码。`⌥W` 延时截图。 |
+| [截图与标注](https://msnip.online/guides/mac-screenshot-shortcuts/) | `⌥A` 框选区域、窗口或控件，可用 13 种工具标注，也能在本机一键打码。`⌥W` 延时截图。 |
 | [滚动长截图](https://msnip.online/guides/mac-scrolling-screenshot/) | `⌥F` 框选后，上下或左右滚动即可拼接。自动滚动时可随时手动接管。 |
 | [贴图与拼图](https://msnip.online/guides/mac-pin-screenshot/) | 框选后按 `P` 将截图置顶。按 `⌥Q` 打开暂存架，可将多张图拼成一张。 |
 | [识字与公式](https://msnip.online/guides/mac-ocr-latex-table/) | `⌥E` 离线识字，支持表格转 Markdown。用 `⌥A` 框选公式后按 `⇧T` 转成 LaTeX。 |
@@ -233,7 +233,9 @@ brew install --cask xy-tuoren/msnip/msnip
 **标注技巧**
 
 - 在直线或箭头的样式栏打开折线模式。单击确定起点，继续单击加拐点，双击或按 `↩` 完成。`⌘Z` 或 `Delete` 退一个点，`Esc` 取消整条草稿。直接拖动仍可画单段。
-- 截图、贴图和图片编辑共用颜色和样式，线宽、字号、打码大小分别记忆。重新截图时可以直接调整选区。
+- 在「设置 → 通用 → 框选后默认工具」里，可以固定用矩形等工具，或沿用上次使用的工具。默认选「无」，框选后可直接拖动选区。启用工具时，按住空格键拖动也能移动选区。
+- 截图、贴图和图片编辑共用颜色和样式，线宽、字号、打码大小分别记忆。
+- 在马赛克的样式栏选「纯色遮挡」，用黑色、白色或自定义颜色框住要隐藏的内容，也可以点「一键隐码」。复制和保存时，色块会替换框内原始像素。自动识别可能有遗漏，分享前请检查遮挡范围。
 
 <a id="安装"></a>
 ## 直接下载与系统权限

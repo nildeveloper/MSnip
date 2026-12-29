@@ -101,6 +101,10 @@ struct CaptureToolbarGlyph {
                 }
             }
             return true
+        case "rectangle.fill":
+            box(1, 4.5, 14, 7, 1.3)
+            ctx.fillPath()
+            return true
         case "drop.circle":
             ring(8, 8, 6.8)
             ctx.setLineWidth(1.3)

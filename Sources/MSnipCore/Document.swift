@@ -176,11 +176,10 @@ public struct AnnotationDocument: Sendable {
     public mutating func appendRedactionBoxes(
         _ normBoxes: [CGRect],
         in area: CGRect,
-        useBlur: Bool,
+        tool: ToolKind,
         style: AnnotationStyle
     ) {
-        guard !normBoxes.isEmpty else { return }
-        beginTransaction()
+        guard tool.isRedaction, !normBoxes.isEmpty else { return }
         var next = objects
         for nb in normBoxes {
             let r = CGRect(
@@ -190,9 +189,12 @@ public struct AnnotationDocument: Sendable {
                 height: nb.height * area.height
             ).insetBy(dx: -3, dy: -2).intersection(area)
             if r.width >= 4, r.height >= 4 {
-                next.append(Annotation(payload: useBlur ? .gaussianBlur(r) : .mosaic(r), style: style))
+                next.append(Annotation.makeDraft(tool: tool, from: r.origin, to: CGPoint(x: r.maxX, y: r.maxY),
+                                                 shift: false, style: style, limit: area, nextStepNumber: 1))
             }
         }
+        guard next.count > objects.count else { return }
+        beginTransaction()
         replaceObjectsWithoutHistory(next)
         commitTransaction(changed: true)
     }

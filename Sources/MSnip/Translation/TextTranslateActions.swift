@@ -50,6 +50,7 @@ extension TextTranslateWindowController {
 
     func togglePin() {
         isPinned.toggle()
+        syncOutsideClickMonitor()
         ResultWindowKind.textTranslate.isAlwaysOnTop = isPinned
         if isPinned, let f = window?.frame {
             ResultWindowKind.textTranslate.saveFixedFrame(f)
@@ -246,7 +247,7 @@ extension TextTranslateWindowController {
         } else if let original = rawSourceBeforeMerge {
             setSourceTextProgrammatically(original)
         }
-        updateSourceMetaAndPlaceholder(autoResize: true)
+        updateSourceMeta(autoResize: true)
         triggerTranslation()
     }
 
@@ -257,7 +258,7 @@ extension TextTranslateWindowController {
         guard split != current else { return }
         rawSourceBeforeMerge = nil
         setSourceTextProgrammatically(split)
-        updateSourceMetaAndPlaceholder(autoResize: true)
+        updateSourceMeta(autoResize: true)
         triggerTranslation()
     }
 
@@ -275,7 +276,7 @@ extension TextTranslateWindowController {
         if let activeText = activeResultText(), activeResultSucceeded() {
             rawSourceBeforeMerge = nil
             setSourceTextProgrammatically(activeText)
-            updateSourceMetaAndPlaceholder(autoResize: true)
+            updateSourceMeta(autoResize: true)
         }
         triggerTranslationIfNonEmpty()
     }
@@ -295,7 +296,7 @@ extension TextTranslateWindowController {
         dictionaryCard.isHidden = true
         setSourceTextProgrammatically("")
         resetResultCardsText(placeholder: "")
-        updateSourceMetaAndPlaceholder(autoResize: true)
+        updateSourceMeta(autoResize: true)
         window?.makeFirstResponder(sourceTextView)
     }
 
@@ -363,6 +364,8 @@ extension TextTranslateWindowController {
         let mode = selectedMode, tone = selectedPolishTone, solo = soloParallelProfile
         let srcLang = selectedSourceLang, dstLang: TranslationTargetLang = (mode == .polish) ? .autoZhEn : selectedTargetLang
         let engID = effectiveSingleEngineID, hostWin = self.window, rich = mode.rendersRichMarkdown
+        // 默认服务未就绪时，菜单显示实际可用服务，调度仍需带回跳过默认服务的原因。
+        let usesDefault = solo == nil && selectedEngineID == TranslationService.shared.settings.activeProfileID
         card.titleLabel.stringValue = solo?.displayName ?? mode.title
 
         if !forceRefresh, let hit = sessionResultCache.lookup(source: source, sourceLang: srcLang, targetLang: dstLang, mode: mode, polishTone: tone, profileID: engID, isParallel: solo != nil) {
@@ -382,7 +385,7 @@ extension TextTranslateWindowController {
             do {
                 let res = try await TranslationService.shared.translateDocument(
                     text: source, sourceOverride: srcLang, targetOverride: dstLang,
-                    mode: mode, polishTone: tone, profileOverrideID: engID, hostWindow: hostWin,
+                    mode: mode, polishTone: tone, profileOverrideID: usesDefault ? nil : engID, hostWindow: hostWin,
                     onStreamChunk: { [weak self, weak card] partial in
                         guard let self, let card, self.translationToken == token else { return }
                         card.setContentText(partial, richMarkdown: rich)
@@ -673,7 +676,7 @@ extension TextTranslateWindowController {
         }
 
         refreshDictionaryIfEligible(for: entry.sourceText, token: token)
-        updateSourceMetaAndPlaceholder(autoResize: true)
+        updateSourceMeta(autoResize: true)
         window?.makeKey()
         for card in missingCards {
             retranslateSingleCard(card)
@@ -716,9 +719,8 @@ extension TextTranslateWindowController {
         isApplyingProgrammaticSourceEdit = false
     }
 
-    func updateSourceMetaAndPlaceholder(autoResize: Bool) {
+    func updateSourceMeta(autoResize: Bool) {
         let count = sourceTextView.string.count
-        sourcePlaceholderLabel.isHidden = (count > 0)
         sourceCountLabel.stringValue = count > 0 ? L("%@ 字", count) : ""
         relayoutContent(autoAdjustHeight: autoResize)
     }

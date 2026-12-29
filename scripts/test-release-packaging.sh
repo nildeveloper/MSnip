@@ -60,6 +60,11 @@ build=(swift build -c release --package-path "$work" --product MSnip -Xswiftc -I
 "${build[@]}"
 bin="$("${build[@]}" --show-bin-path)/MSnip"
 [[ "$("$bin")" == $'3 import MSnipCore\n@Environment String(reflecting: 42)' ]] || exit 1
+cp "$bin" "$work/stripped"
+strip_release_binary "$work/stripped" "$work"
+codesign --force --sign - "$work/stripped"
+codesign --verify --strict "$work/stripped"
+[[ "$("$work/stripped")" == "$("$bin")" ]] || exit 1
 
 # 生成文件若已被占用，原文件和临时副本都必须保留。
 echo 'struct Existing {}' > "$core/BundledLocalization.swift"

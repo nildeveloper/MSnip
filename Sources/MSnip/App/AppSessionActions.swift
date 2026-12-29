@@ -109,7 +109,7 @@ extension AppController {
     }
 
     func syncSelectionBubble() {
-        selectionBubbleController.syncEnabled(config.selectionBubbleEnabled)
+        selectionBubbleController.syncEnabled(config.selectionBubbleEnabled && !InputEventAccess.shared.applicationReplaced)
         textTranslateSlot.loaded?.refreshSelectionAvailability()
     }
 
@@ -120,14 +120,7 @@ extension AppController {
             return self.config.selectionHelp
         }
         g.onWillOpenSystemSettings = { [weak self] in self?.settingsSlot.loaded?.autoClose.keepOpenForExternalAction() }
-        g.onPermissionChanged = { [weak self] in
-            guard let self else { return }
-            self.hotKeyManager.apply(config: self.config)
-            self.syncSelectionBubble()
-            self.rebuildMenu()
-            self.settingsSlot.loaded?.refreshPermissionsRows()
-            self.settingsSlot.loaded?.refreshOCRAndLatexUI()
-        }
+        g.onPermissionChanged = { [weak self] in self?.refreshInputPermissions(.guide) }
         return g
     }
 
@@ -154,8 +147,14 @@ extension AppController {
         let w = TranslationSettingsWindow()
         w.appConfigProvider = { [weak self] in self?.config ?? AppConfig() }
         w.isPriorityTapActiveProvider = { [weak self] in self?.hotKeyManager.isPriorityTapActive ?? false }
+        w.isPriorityTapSuspendedProvider = { [weak self] in
+            InputEventAccess.shared.applicationReplaced || self?.hotKeyManager.isTapSuspended == true
+        }
         w.shortcutAudit.failedHotKeyActionsProvider = { [weak self] in self?.hotKeyManager.failedActions ?? [] }
-        w.onReapplyHotKeys = { [weak self] in guard let self else { return }; self.hotKeyManager.apply(config: self.config) }
+        w.onReapplyHotKeys = { [weak self] in
+            guard let self, InputEventAccess.shared.canPost else { return }
+            self.hotKeyManager.apply(config: self.config)
+        }
         w.onPreviewPinGlow = { [weak self] g in self?.pinManager.applyGlowStrengthToAll(g) }
         w.onAppConfigMutated = { [weak self, weak w] mutate in
             guard let self else { return }

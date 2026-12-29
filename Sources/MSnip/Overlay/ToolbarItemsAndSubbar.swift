@@ -93,14 +93,14 @@ extension ToolbarView {
             targetTool: stepActive ? nil : .step
         ))
 
-        let redactActive = (activeTool == .mosaic || activeTool == .gaussianBlur)
+        let redactActive = activeTool?.isRedaction == true
         let curRedact = redactActive ? activeTool! : tools.redaction
         list.append(groupedToolItem(
             x: &x, y: y, h: h,
             symbol: curRedact.sfSymbolName,
             hasOptions: true,
             active: redactActive,
-            tip: L("马赛克 (%@) / 高斯毛玻璃 (⇧%@)", keyUpper(.mosaic), keyUpper(.mosaic)),
+            tip: L("马赛克 (%@) / 高斯毛玻璃 (⇧%@) / 纯色遮挡", keyUpper(.mosaic), keyUpper(.mosaic)),
             targetTool: redactActive ? nil : curRedact
         ))
 
@@ -324,6 +324,7 @@ final class ToolbarSubbarView: NSView, SurfaceRefreshable {
         let visual: SlotVisual
     }
 
+    private(set) var redactionControls: RedactionControls?
     private var slots: [Slot] = []
     private var sepXs: [CGFloat] = []
     private var sliderHitRect: CGRect = .zero
@@ -366,7 +367,7 @@ final class ToolbarSubbarView: NSView, SurfaceRefreshable {
 
     override var isHidden: Bool {
         didSet {
-            if isHidden { clearHover() }
+            if isHidden { clearHover(); redactionControls?.closePicker() }
             _ = glassCompanion?.sync(for: self)
         }
     }
@@ -399,7 +400,8 @@ final class ToolbarSubbarView: NSView, SurfaceRefreshable {
         guard !isDraggingSlider else { return }
         let onSlider = sliderHitRect.contains(p)
         let idx = onSlider ? nil : slots.firstIndex(where: { $0.rect.contains(p) })
-        if onSlider || idx != nil { NSCursor.pointingHand.set() } else { NSCursor.arrow.set() }
+        let onButton = redactionControls != nil && subviews.contains { !$0.isHidden && $0.frame.contains(p) }
+        if onSlider || idx != nil || onButton { NSCursor.pointingHand.set() } else { NSCursor.arrow.set() }
         if hoveredSlider != onSlider || idx != hoveredIndex {
             hoveredSlider = onSlider
             hoveredIndex = idx
@@ -425,7 +427,7 @@ final class ToolbarSubbarView: NSView, SurfaceRefreshable {
 
     override func viewWillMove(toWindow newWindow: NSWindow?) {
         super.viewWillMove(toWindow: newWindow)
-        if newWindow == nil { clearHover(); glassCompanion?.detach() }
+        if newWindow == nil { clearHover(); redactionControls?.closePicker(); glassCompanion?.detach() }
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -452,6 +454,7 @@ final class ToolbarSubbarView: NSView, SurfaceRefreshable {
     }
 
     override func scrollWheel(with event: NSEvent) {
+        guard activeTool != .solidRedaction else { return }
         let delta: CGFloat = event.scrollingDeltaY > 0 ? 1.0 : (event.scrollingDeltaY < 0 ? -1.0 : 0)
         guard abs(delta) > 0.01 else { return }
         let next = AnnotationStyle.clampedSize(lineWidth + delta)
@@ -480,6 +483,7 @@ final class ToolbarSubbarView: NSView, SurfaceRefreshable {
         let y: CGFloat = (Self.subHeight - h) * 0.5
 
         // 1) 同组工具二级子形态切换（形状组 / 画笔组 / 打码组 / 文字胶囊开关）
+        if activeTool?.isRedaction != true { redactionControls?.hide() }
         if let tool = activeTool {
             let variants: [(ToolKind, String, String)] = {
                 switch tool {
@@ -487,8 +491,6 @@ final class ToolbarSubbarView: NSView, SurfaceRefreshable {
                     return [(.rect, "rectangle", L("矩形框 (R)")), (.ellipse, "circle", L("椭圆圈记 (⇧R)")), (.spotlight, "light.max", L("聚光灯高亮（框内清晰、框外柔和压暗）"))]
                 case .pen, .highlighter, .line:
                     return [(.pen, "pencil", L("自由画笔 (D)")), (.highlighter, "highlighter", L("荧光马克笔 (⇧D)")), (.line, "line.diagonal", L("直线 (4)"))]
-                case .mosaic, .gaussianBlur:
-                    return [(.mosaic, "checkerboard.rectangle", L("像素马赛克 (M)")), (.gaussianBlur, "drop.circle", L("高斯毛玻璃 (⇧M)"))]
                 default:
                     return []
                 }
@@ -500,6 +502,11 @@ final class ToolbarSubbarView: NSView, SurfaceRefreshable {
             }
 
             var hasLeadingVariant = !variants.isEmpty
+            if tool.isRedaction {
+                if redactionControls == nil { redactionControls = RedactionControls(in: self) }
+                redactionControls?.layoutModes(tool, x: &x)
+                hasLeadingVariant = true
+            }
             if tool == .line || tool == .arrow {
                 if hasLeadingVariant { x = addSeparator(at: x) }
                 let rect = CGRect(x: x, y: y, width: 24, height: h)
@@ -548,25 +555,35 @@ final class ToolbarSubbarView: NSView, SurfaceRefreshable {
             }
         }
 
-        // 2) 小 / 中 / 大 3 档快选圆点（内嵌紧凑底栏省略以留出形态区）+ 连续大小进度条（点击/拖拽/方向键/滚轮全联动）
-        if !isEmbedded {
-            let quickSizes: [(CGFloat, CGFloat, String)] = [(2.0, 2.3, L("小号 (2)")), (5.0, 3.8, L("中号 (5)")), (10.0, 5.4, L("大号 (10)"))]
-            for (presetW, dotR, tip) in quickSizes {
-                let r = CGRect(x: x, y: y, width: 18, height: h); x += 18
-                list.append(Slot(rect: r, tip: tip, action: .selectStroke(presetW), visual: .sizeDot(presetW, dotR)))
+        if activeTool == .solidRedaction {
+            sliderHitRect = .null
+            isDraggingSlider = false
+            hoveredSlider = false
+            redactionControls?.layoutColors(style.redactionColor, x: &x)
+            if !isPinEditorMode {
+                let r = CGRect(x: x, y: y, width: 25, height: h); x += 25
+                list.append(Slot(rect: r, tip: L("屏幕取色吸管 (I / ⌥+点击)"), action: .toggleEyedropper,
+                                 visual: .eyedropper(eyedropperActive, nil)))
             }
-            x += 2
+        } else {
+            // 2) 小 / 中 / 大 3 档快选圆点（内嵌紧凑底栏省略以留出形态区）+ 连续大小进度条（点击/拖拽/方向键/滚轮全联动）
+            if !isEmbedded {
+                let quickSizes: [(CGFloat, CGFloat, String)] = [(2.0, 2.3, L("小号 (2)")), (5.0, 3.8, L("中号 (5)")), (10.0, 5.4, L("大号 (10)"))]
+                for (presetW, dotR, tip) in quickSizes {
+                    let r = CGRect(x: x, y: y, width: 18, height: h); x += 18
+                    list.append(Slot(rect: r, tip: tip, action: .selectStroke(presetW), visual: .sizeDot(presetW, dotR)))
+                }
+                x += 2
+            }
+            let sliderW: CGFloat = 86
+            sliderHitRect = CGRect(x: x, y: 2, width: sliderW, height: Self.subHeight - 4)
+            sliderTrackMinX = x + 5
+            sliderTrackMaxX = x + 59
+            sliderLabelX = x + 65
+            x += sliderW
         }
-        let sliderW: CGFloat = 86
-        sliderHitRect = CGRect(x: x, y: 2, width: sliderW, height: Self.subHeight - 4)
-        sliderTrackMinX = x + 5
-        sliderTrackMaxX = x + 59
-        sliderLabelX = x + 65
-        x += sliderW
 
-        // 马赛克/毛玻璃/橡皮擦/聚光灯无需选颜色；马赛克/毛玻璃右侧提供「一键隐码」，橡皮擦右侧提供「清空」
-        let usesColor = (activeTool != .mosaic && activeTool != .gaussianBlur && activeTool != .eraser && activeTool != .spotlight)
-        if activeTool == .mosaic || activeTool == .gaussianBlur {
+        if activeTool?.isRedaction == true {
             x = addSeparator(at: x)
             let redLabel = L("一键隐码")
             let symW = GeekTheme.symbolEntry("eye.slash", pointSize: 13.0, weight: .medium)?.pointSize.width ?? 15
@@ -592,7 +609,7 @@ final class ToolbarSubbarView: NSView, SurfaceRefreshable {
                 action: .clearAnnotations,
                 visual: .badge("trash", clrLabel, MSnipUITheme.danger, symW, textW)
             ))
-        } else if usesColor {
+        } else if activeTool != .spotlight {
             x = addSeparator(at: x)
             for color in RGBAColor.presets {
                 let r = CGRect(x: x, y: y, width: 19, height: h); x += 19
@@ -632,7 +649,7 @@ final class ToolbarSubbarView: NSView, SurfaceRefreshable {
         for (i, s) in slots.enumerated() {
             drawSlot(s, hovered: hoveredIndex == i, in: ctx)
         }
-        drawSizeSlider(in: ctx)
+        if !sliderHitRect.isNull { drawSizeSlider(in: ctx) }
     }
 
     @inline(never)
@@ -679,14 +696,18 @@ final class ToolbarSubbarView: NSView, SurfaceRefreshable {
             GeekTheme.drawSymbol(sym, pointSize: 13.0, weight: .medium, in: CGRect(x: sx, y: rect.minY, width: symW, height: rect.height), alpha: 0.94, tint: tint)
             GeekTheme.drawText(label, in: CGRect(x: sx + symW + 5, y: rect.minY, width: textW + 2, height: rect.height), font: .systemFont(ofSize: 11.5, weight: .semibold), color: tint)
         case .swatch(let color, let sel):
-            let side: CGFloat = sel ? 14 : (hov ? 13 : 11.5)
-            let sw = CGRect(x: rect.midX - side * 0.5, y: rect.midY - side * 0.5, width: side, height: side)
-            ctx.setFillColor(color.cgColor); ctx.fillEllipse(in: sw)
-            ctx.setStrokeColor(MSnipUITheme.borderStrong.cgColor); ctx.setLineWidth(1.0); ctx.strokeEllipse(in: sw)
-            if sel { ctx.setStrokeColor(ToolbarView.accentBlue.cgColor); ctx.setLineWidth(1.8); ctx.strokeEllipse(in: sw.insetBy(dx: -2.2, dy: -2.2)) }
+            Self.drawSwatch(color, selected: sel, hovered: hov, rect: rect, in: ctx)
         case .eyedropper(let on, let picked):
             ToolbarView.drawEyedropperItem(ctx: ctx, rect: rect, active: on, customColor: picked, hovered: hov)
         }
+    }
+
+    static func drawSwatch(_ color: RGBAColor, selected sel: Bool, hovered hov: Bool, rect: CGRect, in ctx: CGContext) {
+        let side: CGFloat = sel ? 14 : (hov ? 13 : 11.5)
+        let sw = CGRect(x: rect.midX - side * 0.5, y: rect.midY - side * 0.5, width: side, height: side)
+        ctx.setFillColor(color.cgColor); ctx.fillEllipse(in: sw)
+        ctx.setStrokeColor(MSnipUITheme.borderStrong.cgColor); ctx.setLineWidth(1.0); ctx.strokeEllipse(in: sw)
+        if sel { ctx.setStrokeColor(ToolbarView.accentBlue.cgColor); ctx.setLineWidth(1.8); ctx.strokeEllipse(in: sw.insetBy(dx: -2.2, dy: -2.2)) }
     }
 
     private func drawSizeSlider(in ctx: CGContext) {

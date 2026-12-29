@@ -66,6 +66,7 @@ final class OverlaySession {
         snapshots: [ScreenSnapshot],
         regionDetector: RegionDetector,
         annotationSettings: AnnotationSettings,
+        captureTool: CaptureToolPreference,
         colorCopyFormat: ColorCopyFormat,
         showShortcutTips: Bool,
         pinHint: String,
@@ -105,6 +106,7 @@ final class OverlaySession {
             view.toolbar.translateAutoOpenDualPane = translateAutoOpenDualPane
             view.saveFolderOptions = saveFolderOptions
             view.quickLaunchMode = launchMode
+            view.captureTool = captureTool
             view.canvasKeyMap = canvasKeyMap
             view.activePinCombo = activePinCombo
             view.ocrPresentation = ocrPresentation
@@ -719,9 +721,8 @@ final class OverlayMenuFocusGuard {
         let checkWork = DispatchWorkItem { [weak self, weak keyWindow, weak initialView] in
             MainActor.assumeIsolated {
                 guard let self, let win = keyWindow, win.isVisible else { return }
-                if Self.hasExternalOpenPopupMenu() {
+                if Self.hasExternalOpenPopupMenu(), Self.postTaggedEscapeToReleaseSystemMenu() {
                     self.ignoreEscUntil = CACurrentMediaTime() + 0.18
-                    Self.postTaggedEscapeToReleaseSystemMenu()
                     let refocus = DispatchWorkItem { [weak win, weak initialView] in
                         MainActor.assumeIsolated {
                             guard let win, win.isVisible else { return }
@@ -754,13 +755,14 @@ final class OverlayMenuFocusGuard {
         previousFrontmostApp = nil
     }
 
-    private static func postTaggedEscapeToReleaseSystemMenu() {
-        guard AXIsProcessTrusted(),
-              let down = CGEvent(keyboardEventSource: nil, virtualKey: 53, keyDown: true),
-              let up = CGEvent(keyboardEventSource: nil, virtualKey: 53, keyDown: false) else { return }
+    private static func postTaggedEscapeToReleaseSystemMenu() -> Bool {
+        guard let down = CGEvent(keyboardEventSource: nil, virtualKey: 53, keyDown: true),
+              let up = CGEvent(keyboardEventSource: nil, virtualKey: 53, keyDown: false) else { return false }
         down.setIntegerValueField(.eventSourceUserData, value: syntheticEscMagic)
         up.setIntegerValueField(.eventSourceUserData, value: syntheticEscMagic)
-        down.post(tap: .cghidEventTap)
-        up.post(tap: .cghidEventTap)
+        return InputEventAccess.shared.post {
+            down.post(tap: .cghidEventTap)
+            up.post(tap: .cghidEventTap)
+        }
     }
 }

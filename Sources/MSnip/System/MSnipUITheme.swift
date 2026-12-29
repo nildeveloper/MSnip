@@ -134,29 +134,27 @@ enum MSnipUITheme {
         }
     }
 
-    /// 设置页签与子页切换的方向性轻滑入 + 淡入微动效（纯 GPU 图层动画，不改 frame、不延迟交互，自动遵循减弱动态效果）
-    static func animateTabPageEntrance(_ view: NSView, fromDirection dir: CGFloat) {
-        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
-        view.wantsLayer = true
-        guard let layer = view.layer else { return }
-        let timing = CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
+    static let settingsTabDuration: CFTimeInterval = 0.24
 
-        let fade = CABasicAnimation(keyPath: "opacity")
-        fade.fromValue = 0.0
-        fade.toValue = 1.0
-        fade.duration = 0.16
-        fade.timingFunction = timing
+    /// 给滑块留出加速的前几帧，避免第一次合成时已经越过相邻标签。
+    static func settingsTabMotion(_ keyPath: String) -> CABasicAnimation {
+        let animation = CABasicAnimation(keyPath: keyPath)
+        animation.duration = settingsTabDuration
+        animation.fillMode = .backwards
+        animation.timingFunction = CAMediaTimingFunction(controlPoints: 0.30, 0.12, 0.26, 1)
+        return animation
+    }
 
-        let slide = CABasicAnimation(keyPath: "transform.translation.x")
-        slide.fromValue = dir * 16.0
-        slide.toValue = 0.0
-        slide.duration = 0.19
-        slide.timingFunction = timing
-
-        layer.removeAnimation(forKey: "msnipTabFade")
-        layer.removeAnimation(forKey: "msnipTabSlide")
-        layer.add(fade, forKey: "msnipTabFade")
-        layer.add(slide, forKey: "msnipTabSlide")
+    /// 只对换内容的图层做过渡，给页签滑块留一点独立减速的时间。
+    static func crossfadeSettings(_ view: NSView?, duration: CFTimeInterval = 0.16) {
+        guard let view, let layer = view.layer, view.window?.isVisible == true,
+              !view.isHiddenOrHasHiddenAncestor, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        let fade = CATransition()
+        fade.type = .fade
+        fade.duration = duration
+        fade.fillMode = .backwards
+        fade.timingFunction = CAMediaTimingFunction(controlPoints: 0.25, 0.10, 0.22, 1)
+        layer.add(fade, forKey: kCATransition)
     }
 
     @inline(never)

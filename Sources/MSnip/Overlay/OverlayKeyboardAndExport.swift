@@ -37,7 +37,7 @@ extension OverlayView {
         case "d": duplicateSelectedAnnotationIfAny(); return true
         case "s": if shift { exportAndFinish(mode: .save) } else { quickSaveInPlace() }; return true
         case "b": applyStyleAction(.toggleTextCapsule); return true
-        case "a": selection = bounds; return true
+        case "a": selectCaptureRegion(bounds); return true
         case "o": runOCR(optionHeld: false); return true
         case "z", "y": performUndoRedo(isRedo: (letter == "y") || shift); return true
         case "[", "]":
@@ -214,7 +214,7 @@ extension OverlayView {
             if opt { captureCurrentWindowAndFinish(pin: false) } else { snapSelectionToUnderlyingWindow() }
         case .eraser:
             if selection != nil { toggleToolShortcut(.eraser) }
-            else if let prev = lastHistorySelection { selection = Geometry.clampRect(prev, within: bounds) }
+            else if let prev = lastHistorySelection { selectCaptureRegion(Geometry.clampRect(prev, within: bounds)) }
         case .backdropOrCoord:
             useRelativeCoordinates.toggle()
         case .textCapsule: applyStyleAction(.toggleTextCapsule)
@@ -269,6 +269,7 @@ extension OverlayView {
         deactivateInPlaceTranslate()
         if selection == nil, let snap = hoveredAutoRect { selection = snap }
         activeTool = (activeTool == tool) ? nil : tool
+        annotationSettings.select(activeTool)
         if activeTool != nil { selectedObjectIndex = nil }
         updateToolbarLayout()
     }

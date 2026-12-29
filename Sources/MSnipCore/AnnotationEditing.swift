@@ -99,6 +99,7 @@ public extension Annotation {
         case .step:         return .step
         case .mosaic:       return .mosaic
         case .gaussianBlur: return .gaussianBlur
+        case .solidRedaction: return .solidRedaction
         case .spotlight:    return .spotlight
         case .text:         return .text
         }
@@ -116,7 +117,7 @@ public extension Annotation {
         switch payload {
         case .rect, .ellipse, .arrow, .line, .text, .step, .pen, .highlighter:
             return true
-        case .mosaic, .gaussianBlur, .spotlight:
+        case .mosaic, .gaussianBlur, .solidRedaction, .spotlight:
             return activeTool == sourceTool
         }
     }
@@ -124,7 +125,7 @@ public extension Annotation {
     /// 矩形 / 椭圆 / 打码 / 文字 / 笔迹用于绘制控制柄与选中框的基准几何框
     var handleBox: CGRect? {
         switch payload {
-        case .rect(let r), .ellipse(let r), .mosaic(let r), .gaussianBlur(let r), .spotlight(let r):
+        case .rect(let r), .ellipse(let r), .mosaic(let r), .gaussianBlur(let r), .solidRedaction(let r), .spotlight(let r):
             return r
         case .text(let origin, _, let size, _):
             return CGRect(origin: origin, size: CGSize(width: max(20, size.width), height: max(20, size.height)))
@@ -181,7 +182,7 @@ public extension Annotation {
     /// 返回当前标注支持的二次编辑控制柄列表（角点/端点在前、边中点在后，确保小框优先命中角点）
     func editableHandles() -> [AnnotationHandlePoint] {
         switch payload {
-        case .rect(let r), .ellipse(let r), .mosaic(let r), .gaussianBlur(let r), .spotlight(let r):
+        case .rect(let r), .ellipse(let r), .mosaic(let r), .gaussianBlur(let r), .solidRedaction(let r), .spotlight(let r):
             var list: [AnnotationHandlePoint] = [
                 AnnotationHandlePoint(handle: .topLeft, point: CGPoint(x: r.minX, y: r.minY)),
                 AnnotationHandlePoint(handle: .topRight, point: CGPoint(x: r.maxX, y: r.minY)),
@@ -281,7 +282,7 @@ public extension Annotation {
 
         // 2) 对八向框体支持直接拖动四条边本身缩放
         switch payload {
-        case .rect(let r), .ellipse(let r), .mosaic(let r), .gaussianBlur(let r), .spotlight(let r):
+        case .rect(let r), .ellipse(let r), .mosaic(let r), .gaussianBlur(let r), .solidRedaction(let r), .spotlight(let r):
             let edgeTol = min(5.5, max(3.5, radius * 0.6))
             let cornerGuard = max(radius, 9.0)
             if r.width >= 24, point.x >= r.minX + cornerGuard, point.x <= r.maxX - cornerGuard {
@@ -325,7 +326,7 @@ public extension Annotation {
     /// 缩放控制柄拖拽期间展示的紧凑实时尺寸/字号/角度读数
     func resizeReadoutText(for handle: AnnotationHandle) -> String? {
         switch payload {
-        case .rect(let r), .ellipse(let r), .mosaic(let r), .gaussianBlur(let r), .spotlight(let r):
+        case .rect(let r), .ellipse(let r), .mosaic(let r), .gaussianBlur(let r), .solidRedaction(let r), .spotlight(let r):
             return "\(Int(r.width.rounded())) × \(Int(r.height.rounded()))"
         case .text(let origin, _, let size, let tail):
             if handle == .textTail, let tail {
@@ -436,6 +437,7 @@ public extension Annotation {
         case .ellipse:      payload = .ellipse(Geometry.normalizedRect(from: a, to: boxEnd))
         case .mosaic:       payload = .mosaic(Geometry.normalizedRect(from: a, to: b))
         case .gaussianBlur: payload = .gaussianBlur(Geometry.normalizedRect(from: a, to: b))
+        case .solidRedaction: payload = .solidRedaction(Geometry.normalizedRect(from: a, to: b))
         case .spotlight:    payload = .spotlight(Geometry.normalizedRect(from: a, to: boxEnd))
         case .arrow:        payload = .arrow(from: a, to: lineEnd)
         case .line:         payload = .line(from: a, to: lineEnd)
@@ -528,6 +530,8 @@ public extension Annotation {
             return .ellipse(resizeBox(r, handle: handle, to: target, shift: shift, minSize: minBoxSize))
         case .mosaic(let r):
             return .mosaic(resizeBox(r, handle: handle, to: target, shift: shift, minSize: minBoxSize))
+        case .solidRedaction(let r):
+            return .solidRedaction(resizeBox(r, handle: handle, to: target, shift: shift, minSize: minBoxSize))
         case .gaussianBlur(let r):
             return .gaussianBlur(resizeBox(r, handle: handle, to: target, shift: shift, minSize: minBoxSize))
         case .spotlight(let r):

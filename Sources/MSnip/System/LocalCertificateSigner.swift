@@ -10,6 +10,7 @@ import MSnipCore
 enum LocalCertificateSigner {
     // 1 字节状态位：低 4 位 = 缓存签名类别（0x0F 未初始化），0x40 = 使用本机 MSnip Local Signer，0x80 = 操作进行中
     nonisolated(unsafe) private static var stateBits: UInt8 = 0x0F
+    static var isBusy: Bool { (stateBits & 0x80) != 0 }
 
     @inline(never)
     private static func ensureCurrentSignatureCached() {

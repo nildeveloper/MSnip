@@ -187,7 +187,7 @@ final class AppSwitchAutoClose {
         }
     }
 
-    private static func isReady(_ window: NSWindow) -> Bool {
+    static func isReady(_ window: NSWindow) -> Bool {
         window.isVisible && !window.isMiniaturized && window.attachedSheet == nil && NSApp.modalWindow == nil
     }
 

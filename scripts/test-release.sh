@@ -41,4 +41,7 @@ done < <(find "$work/MSnipCore" "$PWD/Sources/MSnip" -name '*.swift' -print0)
 { cat "$bridge"; echo; cat scripts/ReleaseTranslationTests.swift; } > "$work/AppleNativeTranslator.swift"
 "${compile[@]}" -parse-as-library "${sources[@]}" "$work/AppleNativeTranslator.swift" \
     scripts/ReleaseOverlayCopyTests.swift scripts/ReleaseRecordingTests.swift scripts/ReleaseVisionTests.swift -o "$work/AppTests"
+strip_release_binary "$work/AppTests" "$work"
+codesign --force --sign - "$work/AppTests"
+codesign --verify --strict "$work/AppTests"
 "$work/AppTests" "$@"

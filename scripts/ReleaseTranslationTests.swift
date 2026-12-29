@@ -23,6 +23,8 @@ struct ReleaseTranslationTests {
                 if all || CommandLine.arguments.contains("--vision") { try await ReleaseVisionTests.run() }
                 guard all || CommandLine.arguments.contains("--translation") else { exit(0) }
                 try checkConfig()
+                try checkKeylessRequests()
+                checkTranslationComposition()
                 checkSelectionRanges()
                 checkSelectionWindow()
                 checkWebSelection()
@@ -37,6 +39,32 @@ struct ReleaseTranslationTests {
             } catch { fail(error.localizedDescription) }
         }
         app.run()
+    }
+
+    /// 直接走 AppKit 的组字、取消和上屏流程，不切换系统输入法或发送按键。
+    static func checkTranslationComposition() {
+        let controller = TextTranslateWindowController()
+        controller.isPinned = false
+        controller.ensureWindowCreated()
+        guard let panel = controller.window, let editor = controller.sourceTextView,
+              let hint = controller.sourcePlaceholderLabel else { fail("无法创建翻译原文框") }
+        defer { panel.close() }
+        controller.clearInput()
+        let selection = NSRange(location: NSNotFound, length: 0)
+        guard !hint.isHidden else { fail("空原文框应显示输入提示") }
+        editor.setMarkedText("n", selectedRange: NSRange(location: 1, length: 0), replacementRange: selection)
+        guard editor.hasMarkedText(), hint.isHidden else { fail("拼音首字母与输入提示重叠") }
+        editor.setMarkedText("nihao", selectedRange: NSRange(location: 5, length: 0), replacementRange: selection)
+        guard hint.isHidden, controller.sourceCountLabel.stringValue.isEmpty else { fail("组字时应隐藏提示，暂不计字") }
+        editor.setMarkedText("", selectedRange: .init(location: 0, length: 0), replacementRange: selection)
+        guard editor.string.isEmpty, !hint.isHidden else { fail("取消组字后未恢复输入提示") }
+        editor.setMarkedText("ni", selectedRange: NSRange(location: 2, length: 0), replacementRange: selection)
+        editor.insertText("你", replacementRange: selection)
+        guard hint.isHidden, editor.string == "你", !editor.hasMarkedText(),
+              !controller.sourceCountLabel.stringValue.isEmpty else { fail("选词上屏后原文或字数异常") }
+        editor.deleteBackward(nil)
+        guard editor.string.isEmpty, !hint.isHidden else { fail("删除最后一个字后未恢复输入提示") }
+        print("  ✓ 翻译原文框的输入法组字、取消、选词和清空")
     }
 
     /// 没有控件命中接口时，用从前到后排列的窗口信息复现自绘聊天区，测试不读取真实桌面。
@@ -605,6 +633,30 @@ struct ReleaseTranslationTests {
         _ = await SelectionTextGrabber.copyFromFocusedInput(input, allowSelectAll: true)
         guard keys.isEmpty, !SelectionTextGrabber.isBusy else { fail("不应借用带保密标记的剪贴板") }
         print("  ✓ 原地替换全选重试、切窗、选区变化、取消与并发复制保护")
+    }
+
+    /// 直接构造与翻译、视觉识别相同的请求，不连接外部服务。
+    static func checkKeylessRequests() throws {
+        let url = URL(string: "https://translation.example/v1")!
+        for kind in TranslationProviderKind.llmProtocolCases {
+            func request(_ key: String, _ headers: String) throws -> URLRequest {
+                try LLMTranslator.makeProtocolJSONRequest(url: url, kind: kind, apiKey: key,
+                    customHeadersJSON: headers, timeout: 10, body: [:])
+            }
+            let blank = try request("", #"{"User-Agent":"fixture"}"#)
+            guard blank.value(forHTTPHeaderField: "User-Agent") == "fixture",
+                  ["Authorization", "x-api-key", "x-goog-api-key"].allSatisfy({ blank.value(forHTTPHeaderField: $0) == nil })
+            else { fail("免密钥请求丢失自定义请求头或添加了占位密钥") }
+            let custom = try request("", #"{"Authorization":"custom"}"#)
+            guard custom.value(forHTTPHeaderField: "Authorization") == "custom" else { fail("保留显式指定的鉴权头") }
+            let keyed = try request("fixture", "")
+            let header = kind == .geminiNative ? "x-goog-api-key" : (kind == .anthropicCompatible ? "x-api-key" : "Authorization")
+            guard keyed.value(forHTTPHeaderField: header) == (header == "Authorization" ? "Bearer fixture" : "fixture")
+            else { fail("填写密钥时应沿用协议规定的鉴权头") }
+        }
+        guard LLMTranslator.customHeaders("[]") == nil, LLMTranslator.customHeaders(#"{"token":42}"#) == nil
+        else { fail("试译不能忽略错误的请求头格式") }
+        print("  ✓ 四种大模型协议的免密钥请求、自定义请求头和常规鉴权")
     }
 
     static func checkConfig() throws {

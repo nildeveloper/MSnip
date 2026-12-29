@@ -7,6 +7,19 @@ import MSnipCore
 extension OverlayView {
     // MARK: - Mouse & Auto-Snap Interaction
 
+    /// 点击吸附或用键盘直接确定选区。调整已有选区时保留当前工具，包括用户刚按 Esc 取消的状态。
+    func selectCaptureRegion(_ rect: CGRect) {
+        if selection == nil { activateCaptureTool() }
+        selection = rect
+    }
+
+    private func activateCaptureTool() {
+        guard quickLaunchMode == .standard, !isRecordingMode, activeTool == nil,
+              let tool = captureTool.resolved(lastTool: annotationSettings.value.lastTool) else { return }
+        // 只在当前画布上预选，用户明确选工具或画出标注时才更新共享历史。
+        activeTool = tool
+    }
+
     private func applyCursor(_ kind: OverlayCursorKind) {
         if appliedCursorKind != kind { appliedCursorKind = kind; kind.apply() }
     }
@@ -359,12 +372,11 @@ extension OverlayView {
 
         case .movingAnnotation(let index, let startPoint, let initial, let moved):
             guard moved || hypot(p.x - startPoint.x, p.y - startPoint.y) >= 2.5 else { return }
-            let isSpot: Bool = { if case .spotlight = initial.payload { return true } else { return false } }()
             let oldB = doc.objects[index].bounds.insetBy(dx: -20, dy: -20)
             let nextObj = initial.moved(from: startPoint, to: p, shift: shift, within: selection)
             doc.updateWithoutHistory(at: index) { $0 = nextObj }
             dragOp = .movingAnnotation(index: index, startPoint: startPoint, initial: initial, moved: true)
-            if isSpot, let sel = selection {
+            if let sel = selection, affectsSelectionAppearance(initial) {
                 setNeedsDisplay(sel.insetBy(dx: -16, dy: -16).union(oldB).union(nextObj.bounds.insetBy(dx: -20, dy: -20)))
             } else {
                 setNeedsDisplay(oldB); setNeedsDisplay(nextObj.bounds.insetBy(dx: -20, dy: -20))
@@ -373,7 +385,6 @@ extension OverlayView {
 
         case .resizingAnnotation(let index, let handle, let initial, _):
             let clamped = selection.map { CGPoint(x: min(max(p.x, $0.minX), $0.maxX), y: min(max(p.y, $0.minY), $0.maxY)) } ?? p
-            let isSpot: Bool = { if case .spotlight = initial.payload { return true } else { return false } }()
             let oldB = doc.objects[index].bounds.insetBy(dx: -110, dy: -48)
             let resized = Annotation.resizedAnnotation(
                 from: initial,
@@ -388,7 +399,7 @@ extension OverlayView {
             if case .text = resized.payload { syncStyleFromSelectedObject() }
             else if case .step = resized.payload, handle == .stepRadius { syncStyleFromSelectedObject() }
             dragOp = .resizingAnnotation(index: index, handle: handle, initial: initial, moved: true)
-            if isSpot, let sel = selection {
+            if let sel = selection, affectsSelectionAppearance(initial) {
                 setNeedsDisplay(sel.insetBy(dx: -110, dy: -48).union(oldB).union(resized.bounds.insetBy(dx: -110, dy: -48)))
             } else {
                 setNeedsDisplay(oldB); setNeedsDisplay(resized.bounds.insetBy(dx: -110, dy: -48))
@@ -423,7 +434,12 @@ extension OverlayView {
         case .creatingSelection:
             if let sel = selection, (sel.width < 6 || sel.height < 6) {
                 selection = nil; updateAutoSnap(at: convert(event.locationInWindow, from: nil), immediate: true)
-            } else if let sel = selection { updateToolbarLayout(); triggerQuickLaunchIfNeeded(); scheduleSilentBarcodeScan(for: sel) }
+            } else if let sel = selection {
+                activateCaptureTool()
+                updateToolbarLayout()
+                triggerQuickLaunchIfNeeded()
+                scheduleSilentBarcodeScan(for: sel)
+            }
         case .movingSelection:
             let end = convert(event.locationInWindow, from: nil)
             if doubleClickCopyGuard.shouldFinishOnMouseUp(at: end, selection: selection, now: ProcessInfo.processInfo.systemUptime) {
@@ -453,9 +469,10 @@ extension OverlayView {
                 beginTextEditing(at: boxOrigin, tail: tail)
                 return
             }
-            if beginPolylineIfNeeded(tool: tool, start: start) { return }
+            if beginPolylineIfNeeded(tool: tool, start: start) { annotationSettings.select(tool); return }
             if let draft = draftAnnotation, !draft.isTrivial {
                 doubleClickCopyGuard.reset()
+                annotationSettings.select(tool)
                 doc.append(draft)
                 if tool != .pen && tool != .highlighter {
                     selectedObjectIndex = doc.objects.count - 1
@@ -501,7 +518,7 @@ extension OverlayView {
 
     private func selectSnap(_ rect: CGRect) {
         guard rect.width >= 6, rect.height >= 6 else { return }
-        selection = rect
+        selectCaptureRegion(rect)
         triggerQuickLaunchIfNeeded()
         scheduleSilentBarcodeScan(for: rect)
     }
@@ -606,6 +623,7 @@ extension OverlayView {
         window?.makeFirstResponder(self)
 
         selectedObjectIndex = doc.commitText(content, at: origin, tail: tail, style: style, replacing: existing)
+        if existing == nil, selectedObjectIndex != nil { annotationSettings.select(.text) }
         syncShortcutTipsView()
         needsDisplay = true
     }

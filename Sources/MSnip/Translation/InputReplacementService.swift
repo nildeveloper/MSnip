@@ -205,8 +205,7 @@ enum InputReplacementService {
             isCurrent: { isCurrent(focus, activity: activity) },
             verify: { all in await verifyFocus(focus, expected: expected, afterSelectAll: all) },
             send: { key in
-                isCurrent(focus, activity: activity) && AXIsProcessTrusted()
-                    && SelectionTextGrabber.postSyntheticCommandKey(key, to: focus.pid)
+                isCurrent(focus, activity: activity) && SelectionTextGrabber.postSyntheticCommandKey(key, to: focus.pid)
             },
             bundleID: NSRunningApplication(processIdentifier: focus.pid)?.bundleIdentifier
         )

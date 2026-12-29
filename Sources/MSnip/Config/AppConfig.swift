@@ -13,6 +13,7 @@ struct AppConfig: Codable {
     var globalHotKeyOverrides: [String: HotKeyBindingOverride] = [:]
     var customCanvasKeys: [String: String] = [:]
     var annotations = AnnotationDefaults()
+    var captureTool: CaptureToolPreference = .none
     var lastSaveDirectory: String?
     var recentSaveDirectories: [String] = []
     var colorCopyFormat: ColorCopyFormat = .hex
@@ -60,7 +61,7 @@ struct AppConfig: Codable {
         case customCaptureCombo, customPinCombo, customOCRCombo
         case defaultColorIndex, defaultLineWidth, lastSaveDirectory, recentSaveDirectories
         case pickedColor, textSizeStep, redactionSizeStep, shapeStyle, dashed, polyline
-        case lastTool, shapeTool, brushTool, redactionTool
+        case captureTool, lastTool, shapeTool, brushTool, redactionTool, redactionColor
         case colorCopyFormat, showShortcutTips, autoSnapEnabled, autoSnapMode, showMenuBarIcon, preferredRecordingFormat, recordInteractionHUD, recordingOptions, defaultTextCapsule, defaultArrowStyle
         case ocrAutoOpenDualPane, ocrPresentation, ocrPresentationRevision, ocrAutoPolicy, translateAutoOpenDualPane
         case selectionBubbleEnabled, selectionBubblePlacement, selectionBubbleCompactIcon, selectionBubbleActions, selectionBubbleActionOrder, selectionBubbleActionsRevision, selectionSearchEngine, textTranslateShowDictionary, textTranslatePlacement
@@ -118,6 +119,9 @@ struct AppConfig: Codable {
         let colors = RGBAColor.presets
         let picked = Self.decodeString(c, .pickedColor, "")
         annotations.style.color = RGBAColor.parseColorString(picked) ?? colors[min(max(0, preset), colors.count - 1)]
+        if let color = RGBAColor.parseColorString(Self.decodeString(c, .redactionColor, "")) {
+            annotations.style.redactionColor = color
+        }
         let width = Self.decodeCGFloat(c, .defaultLineWidth, 3)
         annotations.style.setSize(width, for: .line)
         annotations.style.setSize(Self.decodeCGFloat(c, .textSizeStep, width), for: .text)
@@ -126,6 +130,8 @@ struct AppConfig: Codable {
         annotations.style.dashed = Self.decodeBool(c, .dashed, false)
         annotations.style.polyline = Self.decodeBool(c, .polyline, false)
         annotations.lastTool = ToolKind(rawValue: Self.decodeInt(c, .lastTool, -1))
+        let savedTool = Self.decodeInt(c, .captureTool, CaptureToolPreference.none.storedValue)
+        captureTool = CaptureToolPreference.choices.first { $0.storedValue == savedTool } ?? .none
         // 逐组还原。导入的配置若把某一组写成了别组的工具，不能覆盖另一组的有效选择。
         func choices(_ key: CodingKeys) -> AnnotationToolChoices {
             var result = AnnotationToolChoices()
@@ -223,9 +229,11 @@ struct AppConfig: Codable {
         try Self.encodeVal(&c, style.dashed, .dashed)
         try Self.encodeVal(&c, style.polyline, .polyline)
         if let tool = annotations.lastTool { try Self.encodeVal(&c, tool.rawValue, .lastTool) }
+        try Self.encodeVal(&c, captureTool.storedValue, .captureTool)
         try Self.encodeVal(&c, annotations.tools.shape.rawValue, .shapeTool)
         try Self.encodeVal(&c, annotations.tools.brush.rawValue, .brushTool)
         try Self.encodeVal(&c, annotations.tools.redaction.rawValue, .redactionTool)
+        try Self.encodeVal(&c, style.redactionColor.formatted(as: .hex), .redactionColor)
         try c.encodeIfPresent(lastSaveDirectory, forKey: .lastSaveDirectory)
         try Self.encodeVal(&c, recentSaveDirectories, .recentSaveDirectories)
         try Self.encodeVal(&c, colorCopyFormat, .colorCopyFormat)

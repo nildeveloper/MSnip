@@ -265,6 +265,7 @@ enum DebugSettingsSnapshot {
                 ("rect", { $0.showsShelfButton = false; $0.activeTool = .rect; $0.canUndo = true }),
                 ("text", { $0.activeTool = .text }),
                 ("mosaic", { $0.activeTool = .mosaic }),
+                ("solid", { $0.activeTool = .solidRedaction }),
                 ("eraser", { $0.activeTool = .eraser }),
                 ("pinedit", { $0.activeTool = nil; $0.isPinEditorMode = true }),
                 ("recording", { $0.isPinEditorMode = false; $0.isRecordingMode = true }),
@@ -276,9 +277,8 @@ enum DebugSettingsSnapshot {
                 writePNG(toolbar, named: "\(suffix)-bar-toolbar-\(name)\(modeSuffix)", to: dir, background: bg)
             }
 
-            let sub = ToolbarSubbarView()
-            sub.appearance = app
-            for tool in [ToolKind.rect, .text, .mosaic, .eraser, .arrow, .line] {
+            let sub = ToolbarSubbarView(); sub.appearance = app
+            for tool in [ToolKind.rect, .text, .mosaic, .solidRedaction, .eraser, .arrow, .line] {
                 sub.syncStyle(AnnotationStyle(polyline: tool == .line), tool: tool)
                 writePNG(sub, named: "\(suffix)-bar-subbar-\(tool)\(modeSuffix)", to: dir, background: bg)
             }
@@ -444,7 +444,7 @@ enum DebugSettingsSnapshot {
             for case let table as NSTableView in allSubviews(of: view) { table.reloadData(); table.layoutSubtreeIfNeeded() }
             writePNG(view, named: "\(suffix)-pop-\(name)", to: dir, background: GeekTheme.cardBg)
         }
-
+        failures += auditSolidRedaction(to: dir, suffix: suffix)
         LanguagePickerPopover.shared.show(anchoredTo: anchor, current: .autoZhEn, dark: true, onPick: { _ in })
         render(LanguagePickerPopover.shared.debugContentView, "language")
         LanguagePickerPopover.shared.showReplaceTarget(anchoredTo: anchor, current: nil, defaultLang: .zhHans, dark: true, onPick: { _ in })
@@ -479,9 +479,9 @@ enum DebugSettingsSnapshot {
             }
         } else { failures.append("Popover: option table missing") }
         MSnipOptionPopover.shared.closeIfShown()
-
         ProviderAddAndPresetPopover.shared.showAddService(anchoredTo: anchor, onCreate: { _ in })
         render(ProviderAddAndPresetPopover.shared.debugContentView, "add-service")
+        failures += auditProviderHover()
         ProviderAddAndPresetPopover.shared.showLLMPresetPicker(anchoredTo: anchor, currentEndpoint: "", onPick: { _ in })
         render(ProviderAddAndPresetPopover.shared.debugContentView, "llm-presets")
 

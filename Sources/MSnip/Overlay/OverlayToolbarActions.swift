@@ -21,6 +21,7 @@ extension OverlayView {
                 selectedObjectIndex = nil
             }
             activeTool = tool
+            annotationSettings.select(tool)
             updateToolbarLayout()
         case .toggleTextCapsule, .selectArrowStyle, .togglePolyline, .toggleDashed, .selectShapeStyle, .selectColor, .selectStroke:
             if case .selectColor = action { eyedropperActive = false }
@@ -222,9 +223,10 @@ extension OverlayView {
         onStartRecording?(snapshot.screen, rect, snapshot.cgImage.cropping(to: pxRect).map(ImageTransform.detachedCopy))
     }
 
-    /// 离线一键隐私智能打码：扫描选区敏感字段并合并为单步 Undo 事务批量添加马赛克/毛玻璃遮罩
+    /// 以点击时二级栏显示的模式和颜色批量打码，整批只占一步撤销。
     func performAutoRedactSensitiveText() {
         commitTextEditing()
+        guard let tool = activeStyleTool, tool.isRedaction else { return }
         if selection == nil, let snap = hoveredAutoRect { selection = snap }
         guard let sel = selection, sel.width >= 16, sel.height >= 16 else {
             ToastHUD.show(message: L("请先框选需要智能打码的区域"))
@@ -233,7 +235,6 @@ extension OverlayView {
         guard let cropped = AnnotationRenderer.bakeExportImage(
             sampler: snapshot.sampler, selection: sel, imageScale: snapshot.scaleFactor, annotations: []
         ) else { return }
-        let useBlur = (activeTool == .gaussianBlur)
         let curStyle = self.style
         ToastHUD.show(message: L("正在离线扫描隐私敏感信息…"))
         Task { @MainActor [weak self] in
@@ -243,7 +244,7 @@ extension OverlayView {
                 ToastHUD.show(message: L("选区内未检测到 API Key、邮箱、手机号、身份证或 IP"))
                 return
             }
-            self.doc.appendRedactionBoxes(normBoxes, in: activeSel, useBlur: useBlur, style: curStyle)
+            self.doc.appendRedactionBoxes(normBoxes, in: activeSel, tool: tool, style: curStyle)
             self.updateToolbarLayout()
             self.needsDisplay = true
             ToastHUD.show(message: L("✓ 已一键遮盖 %@ 处隐私敏感信息（可按 ⌘Z 撤回）", normBoxes.count))
