@@ -1,7 +1,6 @@
 import AppKit
 
-/// 截图工具栏的线框图标。16 点画板，左上角为原点，所有路径均保留原始长宽比。
-@MainActor
+/// 截图工具栏和菜单图像共用的线框图标。只依赖传入的绘图上下文，16 点画板，左上角为原点。
 struct CaptureToolbarGlyph {
     let ctx: CGContext
 

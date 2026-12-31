@@ -447,12 +447,30 @@ enum MSnipUITheme {
     }
 
     @inline(never)
-    static func menuSymbol(_ name: String, pt: CGFloat = 13) -> NSImage? {
+    static func menuSymbol(_ name: String, pt: CGFloat = 13, weight: NSFont.Weight = .medium) -> NSImage? {
         guard let base = systemSymbol(name, pointSize: pt) else { return nil }
-        let cfg = NSImage.SymbolConfiguration(pointSize: pt, weight: .medium)
+        let cfg = NSImage.SymbolConfiguration(pointSize: pt, weight: weight)
         let img = base.withSymbolConfiguration(cfg) ?? base
         img.isTemplate = true
         return img
+    }
+
+    /// 菜单栏下拉列表以取景框和时钟的可见笔画为准。右键菜单仍用原生字号。
+    static func statusMenuSymbol(_ name: String) -> NSImage? {
+        switch name {
+        case "msnip.longshot", "msnip.ocr", "msnip.translate", "function", "pin", "video":
+            // 共用工具栏线框，16 点画板内等比绘制，给边缘留出抗锯齿空间。
+            let image = NSImage(size: NSSize(width: 16, height: 16), flipped: true) { rect in
+                guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
+                return CaptureToolbarGlyph(ctx: ctx).draw(name, in: rect, side: 15, tint: .black, alpha: 1)
+            }
+            image.isTemplate = true
+            return image
+        case "tray.and.arrow.down", "trash": return menuSymbol(name, pt: 12)
+        case "slider.horizontal.3": return menuSymbol(name, pt: 14)
+        case "rectangle.split.2x2": return menuSymbol(name, weight: .regular)
+        default: return menuSymbol(name)
+        }
     }
 }
 

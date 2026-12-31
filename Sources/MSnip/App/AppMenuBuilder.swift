@@ -14,7 +14,9 @@ extension AppController {
         to targetMenu: NSMenu, title: String, symbol: String? = nil, action: Selector? = nil,
         key: String = "", mods: NSEvent.ModifierFlags? = nil, tag: Int = 0, toolTip: String? = nil
     ) -> NSMenuItem {
-        targetMenu.addActionItem(title, symbol: symbol, target: self, action: action, key: key, mods: mods, tag: tag, toolTip: toolTip)
+        let item = targetMenu.addActionItem(title, target: self, action: action, key: key, mods: mods, tag: tag, toolTip: toolTip)
+        if let symbol { item.setVisibleImage(MSnipUITheme.statusMenuSymbol(symbol)) }
+        return item
     }
 
     @discardableResult @inline(never)
