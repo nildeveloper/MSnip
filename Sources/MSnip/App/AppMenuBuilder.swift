@@ -32,12 +32,55 @@ extension AppController {
         return item
     }
 
+    private func makeStatusItem() -> NSStatusItem {
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        if let button = item.button {
+            button.image = MSnipUITheme.menuBarIcon(recording: activeRecording != nil)
+            button.imagePosition = .imageOnly
+            button.toolTip = L("MSnip（麦截）· 点击展开菜单 · ⌥+左键切换暂存架")
+            button.setAccessibilityLabel(L("MSnip（麦截）"))
+        }
+        statusItem = item
+        installStatusBarMenuPreHook()
+        return item
+    }
+
+    private func removeStatusItem() {
+        guard let item = statusItem else { return }
+        if let monitor = statusBarMouseMonitor {
+            NSEvent.removeMonitor(monitor)
+            statusBarMouseMonitor = nil
+        }
+        item.menu = nil
+        NSStatusBar.system.removeStatusItem(item)
+        statusItem = nil
+        statusMenu = nil
+        updateMenuItem = nil
+        updateSepItem = nil
+        axMenuItem = nil
+        permWarnSepItem = nil
+        historyRootItem = nil
+        historySubmenu = nil
+        renderedHistoryMenuIDs = []
+    }
+
+    func updateMenuBarRecordingState(_ recording: Bool) {
+        statusItem?.button?.image = MSnipUITheme.menuBarIcon(recording: recording)
+        rebuildMenu()
+    }
+
     func rebuildMenu() {
         if isStatusMenuOpen {
             needsMenuRebuild = true
             return
         }
         needsMenuRebuild = false
+        // 录屏和剪辑共用临时入口。菜单展开时沿用上面的延迟重建，关闭后再按最新状态决定去留。
+        guard config.showMenuBarIcon || activeRecording != nil else {
+            removeStatusItem()
+            return
+        }
+        let item = statusItem ?? makeStatusItem()
         let menu = NSMenu()
         menu.autoenablesItems = false
 
@@ -137,7 +180,7 @@ extension AppController {
 
         menu.delegate = self
         statusMenu = menu
-        statusItem.menu = menu
+        item.menu = menu
     }
 
     private func populateHistorySubmenu(_ sub: NSMenu) {

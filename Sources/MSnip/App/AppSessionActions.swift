@@ -168,8 +168,8 @@ extension AppController {
             SmartClipboardProjectionManager.shared.isAdaptiveEnabled = self.config.terminalPasteAdaptEnabled
             SmartClipboardProjectionManager.shared.filenameTemplate = self.config.filenameTemplate
             ToastHUD.configuredDurationSeconds = self.config.toastDurationSeconds
-            if self.config.showMenuBarIcon != oldShowMenuBarIcon {
-                self.applyMenuBarIconVisibility(announce: true)
+            if oldShowMenuBarIcon && !self.config.showMenuBarIcon {
+                ToastHUD.show(message: L("菜单栏图标已隐藏"), subtitle: L("快捷键仍然有效；在启动台或访达中再次打开 MSnip 即可回到设置"), essential: true)
             }
             if self.config.captureHistoryLimit != oldHistoryLimit {
                 self.historyRing.updateMaxCount(self.config.captureHistoryLimit)
@@ -379,7 +379,7 @@ extension AppController {
         editItem.submenu = editMenu; NSApp.mainMenu = mainMenu
     }
 
-    /// 保持 `statusItem.menu` 原生常驻挂载（100% 走系统原生零损耗展开与追踪通道），仅在 `⌥ + 左键` 点击状态栏图标时拦截切换顶部暂存架
+    /// 仅在 `⌥ + 左键` 点击状态栏图标时拦截切换顶部暂存架
     func installStatusBarMenuPreHook() {
         guard statusBarMouseMonitor == nil else { return }
         statusBarMouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown]) { [weak self] ev in
@@ -417,7 +417,7 @@ extension AppController {
 
     @objc func startDefaultDelayedCapture() {
         if isStatusMenuOpen {
-            (trackingRootMenu ?? statusItem.menu)?.cancelTrackingWithoutAnimation()
+            (trackingRootMenu ?? statusMenu)?.cancelTrackingWithoutAnimation()
             finishStatusMenuTrackingIfNeeded()
         }
         if delayedCapture.isRunning {
@@ -685,11 +685,9 @@ extension AppController {
         let rec = RegionRecordingSession()
         self.activeRecording = rec
         updateMenuBarRecordingState(true)
-        rebuildMenu()
         rec.onCaptureStopped = { [weak self] in
             guard let self else { return }
             self.updateMenuBarRecordingState(false)
-            self.rebuildMenu()
         }
         rec.onHUDPrefChanged = { [weak self] enabled in
             guard let self else { return }
@@ -714,7 +712,6 @@ extension AppController {
             guard let self else { return }
             self.activeRecording = nil
             self.updateMenuBarRecordingState(false)
-            self.rebuildMenu()
             if case .adjustSelection = outcome {
                 let original = ScreenCapturer.screenDisplayID(screen).map { (displayID: $0, rect: rect) }
                 self.beginCaptureSession(mode: .quickRecord, restoringRecording: original)

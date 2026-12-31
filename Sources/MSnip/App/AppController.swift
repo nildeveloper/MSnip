@@ -7,10 +7,10 @@ extension Notification.Name {
     static let msnipOpenTranslationSettings = Notification.Name("MSnip.openTranslationSettings")
 }
 
-/// 应用主控制器：管理菜单栏常驻图标、全局快捷键路由、截图历史环、长截图、对照识字与贴图池
+/// 应用主控制器：管理按需显示的菜单栏图标、全局快捷键路由、截图历史环、长截图、对照识字与贴图池
 @MainActor
 final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemValidation {
-    var statusItem: NSStatusItem!
+    var statusItem: NSStatusItem?
     var statusMenu: NSMenu?
     var updateMenuItem: NSMenuItem?
     var updateSepItem: NSMenuItem?
@@ -214,7 +214,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMe
         pinManager.defaultGlowStrength = config.pinGlowStrength
         setupMainMenu()
         ExternalCopyGuard.install()
-        setupStatusBar()
+        rebuildMenu()
         setupCallbacks()
         setupShelfAndRemoteIPC()
         ClipboardAndSave.scheduleMediaCleanup(atLaunch: true)
@@ -305,19 +305,6 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMe
         }
     }
 
-    private func setupStatusBar() {
-        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        if let button = statusItem.button {
-            button.image = MSnipUITheme.menuBarIcon(recording: false)
-            button.imagePosition = .imageOnly
-            button.toolTip = L("MSnip（麦截）· 点击展开菜单 · ⌥+左键切换暂存架")
-            button.setAccessibilityLabel(L("MSnip（麦截）"))
-        }
-        installStatusBarMenuPreHook()
-        rebuildMenu()
-        applyMenuBarIconVisibility(announce: false)
-    }
-
     /// 读取触发本次启动的 Apple Event：手动打开带「打开应用」事件，登录自启另带 `keyAELaunchedAsLogInItem`；
     /// 无「打开应用」事件时按后台处理（旧版 LaunchAgent 由 launchd 直接拉起时 AppKit 仍会补发打开事件，故另由 `--tray` 区分）
     private static func currentLaunchOrigin() -> MSnipLaunchOrigin {
@@ -328,19 +315,6 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMe
         let origin: MSnipLaunchOrigin = prop == OSType(keyAELaunchedAsLogInItem) || prop == OSType(keyAELaunchedAsServiceItem) ? .loginItem : .manual
         MSnipLog.info(.app, "Launch origin: \(origin.rawValue)")
         return origin
-    }
-
-    /// 按设置显示或隐藏菜单栏图标；隐藏后全局快捷键照常工作，再次打开 App（`applicationShouldHandleReopen`）会打开设置
-    /// 录屏期间临时显示：红点与「完成 / 放弃当前录屏」入口都在菜单栏里，结束后恢复隐藏
-    func applyMenuBarIconVisibility(announce: Bool) {
-        statusItem?.isVisible = config.showMenuBarIcon || activeRecording != nil
-        guard announce, !config.showMenuBarIcon else { return }
-        ToastHUD.show(message: L("菜单栏图标已隐藏"), subtitle: L("快捷键仍然有效；在启动台或访达中再次打开 MSnip 即可回到设置"), essential: true)
-    }
-
-    func updateMenuBarRecordingState(_ recording: Bool) {
-        statusItem?.button?.image = MSnipUITheme.menuBarIcon(recording: recording)
-        applyMenuBarIconVisibility(announce: false)
     }
 
     private func setupCallbacks() {
