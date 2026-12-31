@@ -271,6 +271,10 @@ public final class CaptureHistoryRing: @unchecked Sendable {
         }
     }
 
+    package var residentMenuIconCount: Int {
+        stateLock.withLock { menuIconCache.count }
+    }
+
     /// 内存里还留着的 212×124 大缩略图张数（写盘中的加暂存架读过的），供单测核对不会常驻
     public var residentShelfThumbnailCount: Int {
         stateLock.lock(); defer { stateLock.unlock() }
@@ -298,11 +302,9 @@ public final class CaptureHistoryRing: @unchecked Sendable {
         )
 
         let thumbCG = Self.makeThumbnailCGImage(from: cgImage)
-        let menuNS = thumbCG.flatMap { Self.makeMenuNSImage(from: $0) }
         let item = Pending(entry: entry, image: cgImage, thumb: thumbCG)
         stateLock.lock(); defer { stateLock.unlock() }
         if _maxCount > 0 {
-            if let menuNS { menuIconCache[id] = menuNS }
             pending.insert(item, at: 0)
             if pending.count > _maxCount { purgeCachesLocked(pending.removeLast().entry.id) }
         } else if completion == nil { return nil }
@@ -489,7 +491,10 @@ public final class CaptureHistoryRing: @unchecked Sendable {
         }
         guard let srcCG, let icon = Self.makeMenuNSImage(from: srcCG) else { return nil }
         stateLock.withLock {
-            if committed.index(ofID: entry.id) != nil { menuIconCache[entry.id] = icon }
+            // 菜单或拼图可能在写盘完成前打开。生成期间已被移除的条目不能重新进入缓存。
+            if pendingIndexLocked(entry.id) != nil || committed.index(ofID: entry.id) != nil {
+                menuIconCache[entry.id] = icon
+            }
         }
         return icon
     }

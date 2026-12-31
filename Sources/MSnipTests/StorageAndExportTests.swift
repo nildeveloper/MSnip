@@ -411,6 +411,9 @@ func testHistoryWriteFailures() {
         var staged: CaptureHistoryEntry!
         try paused {
             staged = add()
+            check(ring.residentMenuIconCount == 0, "写盘前不应提前生成菜单图标")
+            let icon = ring.menuThumbnail(for: staged)
+            check(icon != nil && ring.menuThumbnail(for: staged) === icon, "写盘期间应从内存生成并复用菜单图标")
             check(ring.entries == [staged!] && ring.loadCGImage(for: staged) === image
                   && !fm.fileExists(atPath: ring.plannedFileURL(for: staged).path),
                   "写盘排队期间预览直接使用原图和未来路径")
