@@ -90,6 +90,9 @@
 - `SystemTranslationTaskView` 仅用普通 `let` 输入。不要在发布模块引入依赖 SwiftUI 字段发现的 `DynamicProperty`（含自定义包装器、`@State`、`@Binding`、`@Environment`、`@ObservedObject` 等）。需要这类状态时先恢复相应反射元数据并复测体积和界面行为。
 - 打包时按目标架构检查编译器生成的 Swift 中间代码（SIL）。升级工具链或改压缩参数时，执行下列 Release 回归和双架构打包，确认危险样例仍被拦截。改动原生翻译桥接后还要在 macOS 15 核对取消、首次下载和重启后翻译，见 `docs/RELEASING.md`。Debug 测试不覆盖这些发布条件。
 
+### 发版致谢
+整理 Release 说明时，回看本版相关的 Issue、PR 和评论。若有人提供的详细线索帮助复现问题、定位原因或验证修复，可以在对应更新条目里用 `@用户名` 致谢，写明具体帮助和关联编号。致谢无需以提交代码或合并 PR 为前提。示例见[发版指南](docs/RELEASING.md#发版致谢)。
+
 ## 4. 常用命令
 ```bash
 swift build                             # Debug 编译检查

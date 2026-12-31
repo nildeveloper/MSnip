@@ -90,7 +90,7 @@ CI 和发版共用 `.github/workflows/release-tests.yml`。测试任务只有仓
 1. **改版本号：** 修改 `scripts/bundle.sh` 里的 `VERSION`，提交并推送到 `main`。
 2. **打标签并推送：** `git tag v1.0.0 && git push origin v1.0.0`。不要先用 `gh release create` 建 Release，workflow 会自己建草稿。
 3. **批准运行：** 在 Actions › Release 里批准 `release` 环境，然后等它跑完。编译加两次公证大约需要 15–30 分钟。
-4. **发布 Release：** 在 Releases 页面打开草稿，补上更新说明后发布。
+4. 在 Releases 页面打开草稿，补上更新说明并核对[发版致谢](#发版致谢)，然后**发布 Release**。
 5. **合并 Cask PR：** 合并自动创建的「build: update Homebrew Cask to v1.0.0」PR。**一定要在第 4 步之后合并**：草稿里的安装包外部下载不到，提前合并会让 brew 安装失败。
 
 **公证失败时：**
@@ -98,6 +98,18 @@ CI 和发版共用 `.github/workflows/release-tests.yml`。测试任务只有仓
 - 如果代码没改，只是网络或 Apple 服务的临时问题，直接 Re-run 即可。
 - 如果需要改代码，改完后删除这个标签再重新打标签推送。
 - workflow 只会覆盖草稿 Release 里的安装包。已经发布的 Release 会被拒绝覆盖，否则 Cask 里的 SHA256 会失效。
+
+## 发版致谢
+
+手动发版和通过工作流发版时，都回看本版相关的 Issue、PR 和评论。有人提供了可复现的步骤、帮助定位问题的日志分析或验证修复的对照结果，就可以在对应更新条目里点名致谢。核对 GitHub 用户名和关联编号，用一句话说清对方帮了什么忙。
+
+排查 [#112](https://github.com/xy-tuoren/MSnip/issues/112) 时，报告人在 [#120](https://github.com/xy-tuoren/MSnip/pull/120) 中指出，旧版 Homebrew 配方在升级前没有请求 MSnip 退出。作者自行关闭了 PR，[v1.5.6](https://github.com/xy-tuoren/MSnip/releases/tag/v1.5.6) 的发布说明里保留了这句致谢。
+
+```markdown
+新版 Homebrew 配方已加入退出请求，感谢 @xiky 在 #120 中提供的线索。
+```
+
+在发布说明正文中直接写 `@用户名`，不要给用户名加反引号。[GitHub 会自动在该版本的 Contributors 区域显示头像](https://docs.github.com/en/repositories/releasing-projects-on-github/managing-releases-in-a-repository#creating-a-release)。提供线索的人无需提交代码。若相关 PR 未合并，按实际提供的帮助致谢，避免写成已合并。
 
 ## 第一个公证版需要顺带做的事
 
