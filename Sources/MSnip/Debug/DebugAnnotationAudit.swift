@@ -1,8 +1,123 @@
 #if DEBUG
 import AppKit
+import Carbon
 import MSnipCore
 
 extension DebugSettingsPersistenceAudit {
+    /// 离屏投递真实按键和拖选事件，核对两种倍率下遮罩层的像素以及最终复制的图片。
+    static func auditCrosshair() -> [String] {
+        guard let screen = NSScreen.main else { return ["Missing crosshair test screen"] }
+        for scale in [1, 2] {
+            let size = CGSize(width: 640, height: 360)
+            guard let image = DebugSettingsSnapshot.sampleImage(width: Int(screen.frame.width) * scale, height: 360 * scale)
+            else { return ["Missing crosshair fixture"] }
+            let snapshot = ScreenSnapshot(screen: screen, displayID: 0, cgImage: image)
+            let region = CGRect(x: 60, y: 40, width: 320, height: 180)
+            let window = WindowSnapshotItem(windowID: 1, ownerPID: getpid(), ownerName: "Test",
+                globalBounds: region.offsetBy(dx: screen.frame.minX, dy: 0), layer: 0)
+            let view = OverlayView(snapshot: snapshot, regionDetector: RegionDetector(windows: [window], chrome: .empty,
+                primaryScreenHeight: screen.frame.maxY, snapMode: .windowOnly), annotationSettings: AnnotationSettings(),
+                colorCopyFormat: .hex, showShortcutTips: true, lastHistorySelection: nil, pinHint: "")
+            view.setFrameSize(size)
+            view.dimSnapView.view.frame = view.bounds
+            view.magnifierVisibilityOverride = false
+            view.syncGPUChromeLayers()
+            defer { view.barcodeScanTask?.cancel(); view.stopOverlayVSync(); view.clearSessionCallbacks() }
+            func press(_ key: Int = kVK_ANSI_Z, _ flags: NSEvent.ModifierFlags = .shift, repeatKey: Bool = false) {
+                view.keyDown(with: NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags,
+                    timestamp: 1, windowNumber: 0, context: nil, characters: "", charactersIgnoringModifiers: "",
+                    isARepeat: repeatKey, keyCode: UInt16(key))!)
+            }
+            func mouse(_ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat) {
+                let event = NSEvent.mouseEvent(with: type, location: view.convert(CGPoint(x: x, y: y), to: nil),
+                    modifierFlags: [], timestamp: 1, windowNumber: 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+                switch type {
+                case .leftMouseDown: view.mouseDown(with: event)
+                case .leftMouseDragged: view.mouseDragged(with: event)
+                case .leftMouseUp: view.mouseUp(with: event)
+                default: view.mouseMoved(with: event)
+                }
+            }
+            func spansScreen(_ x: Int, _ y: Int) -> Bool {
+                let w = 640 * scale, h = 360 * scale
+                guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+                    space: ColorSpaces.sRGB, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+                // 单独渲染翻转视图的根层时，需要补上窗口宿主的坐标变换。
+                ctx.translateBy(x: 0, y: CGFloat(h))
+                ctx.scaleBy(x: CGFloat(scale), y: -CGFloat(scale))
+                view.dimSnapView.view.layer?.render(in: ctx)
+                guard let frame = ctx.makeImage() else { return false }
+                let pixels = PixelSampler(cgImage: frame)
+                func blue(_ px: Int, _ py: Int) -> Bool {
+                    let (r, _, b) = pixels.sampleRGB(px: px, py: py)
+                    return b - r > 120
+                }
+                return blue(x, 0) && blue(x, h - 1) && blue(0, y) && blue(w - 1, y)
+                    && !blue(x - 1, 0) && !blue(0, y - 1)
+            }
+
+            mouse(.mouseMoved, 91.75, 68.75)
+            guard view.crosshair == nil else { return ["Crosshairs leaked across captures"] }
+            view.shiftTapCandidate = true
+            press()
+            guard !view.shiftTapCandidate else { return ["Shift-ruler would also change the color format"] }
+            press(repeatKey: true)
+            press(kVK_ANSI_Z, [.command, .shift])
+            press(kVK_ANSI_Z, [.control, .shift])
+            guard view.hoveredAutoRect == region, spansScreen(scale == 1 ? 91 : 183, scale == 1 ? 68 : 137),
+                  !snapshot.isSamplerReady,
+                  !view.caliperActive, view.shortcutTipsView.rows.contains(where: { $0.key.contains("⇧Z") })
+            else { return ["Crosshairs failed over a snapped window at \(scale)×"] }
+            // 模拟另一屏已锁定选区，当前屏不能抢悬停焦点，但十字线仍须移动。
+            view.onHoverFocusRequest = { _ in false }
+            mouse(.mouseMoved, 84, 127)
+            guard view.lastMousePoint == nil, spansScreen(84 * scale, 127 * scale)
+            else { return ["Crosshairs lost on a secondary display"] }
+            mouse(.mouseMoved, -1, 127)
+            guard view.crosshair?.isVisible == false else { return ["Crosshairs visible outside display"] }
+            view.onHoverFocusRequest = nil
+            mouse(.leftMouseDown, 40, 60)
+            mouse(.leftMouseDragged, 340, 210)
+            guard spansScreen(340 * scale, 210 * scale) else { return ["Crosshairs disappeared while dragging"] }
+            mouse(.leftMouseUp, 340, 210)
+            mouse(.leftMouseDown, 340, 210)
+            mouse(.leftMouseDragged, 360, 230)
+            mouse(.leftMouseUp, 360, 230)
+            mouse(.leftMouseDown, 90, 100)
+            mouse(.leftMouseDragged, 100, 110)
+            mouse(.leftMouseUp, 100, 110)
+            guard view.selection == CGRect(x: 50, y: 70, width: 320, height: 170),
+                  spansScreen(100 * scale, 110 * scale) else { return ["Crosshairs interfered with resize or move"] }
+            var output: [CGImage] = []
+            view.onFinishCopy = { img, _, _ in output.append(img) }
+            view.exportAndFinish(mode: .copy)
+            press()
+            view.exportAndFinish(mode: .copy)
+            guard view.crosshair == nil, !spansScreen(100 * scale, 110 * scale),
+                  output.count == 2, let a = output[0].dataProvider?.data,
+                  let b = output[1].dataProvider?.data, CFEqual(a, b) else { return ["Crosshairs changed the export"] }
+            // 只模拟正在编辑，避免离屏测试激活应用或抢走输入焦点。
+            view.textField = NSTextField(frame: .zero)
+            press()
+            guard view.crosshair == nil else { return ["Text input triggered crosshairs"] }
+            view.textField = nil
+            view.canvasKeyMap[.caliper] = "k"
+            view.canvasKeyMap[.textCapsule] = "z"
+            view.syncShortcutTipsView()
+            press(kVK_ANSI_K)
+            press(kVK_ANSI_K, [.option, .shift])
+            guard view.crosshair != nil, view.shortcutTipsView.rows.contains(where: { $0.key.contains("⇧K") })
+            else { return ["Remapped crosshair shortcut failed"] }
+            press(kVK_ANSI_K, [])
+            guard view.caliperActive, view.crosshair == nil else { return ["Ruler shortcut failed"] }
+            press(kVK_ANSI_K)
+            guard !view.caliperActive, view.crosshair != nil else { return ["Ruler still active with crosshairs"] }
+            view.clearSessionCallbacks()
+            guard view.crosshair == nil else { return ["Crosshairs retained after capture"] }
+        }
+        return []
+    }
+
     static func auditCaptureTool() -> [String] {
         guard let screen = NSScreen.main, let image = DebugSettingsSnapshot.sampleImage(width: 480, height: 340)
         else { return ["Missing capture tool fixture"] }
@@ -240,6 +355,41 @@ extension DebugSettingsPersistenceAudit {
         guard canvas.selectedIndex == nil, canvas.doc.objects.count == 1,
               canvas.style == cfg.annotations.style, canvas.doc.undo(), canvas.doc.objects[1] == text
         else { return ["Deleting edited text did not restore defaults and undo"] }
+        return auditTextLayout(image: image)
+    }
+
+    /// 在未显示的窗口中使用真实的系统输入控件。换行、贴底和缩放都不能改变提交后的断行。
+    private static func auditTextLayout(image: CGImage) -> [String] {
+        let area = CGRect(x: 0, y: 0, width: 180, height: 220)
+        let window = NSWindow(contentRect: area, styleMask: .borderless, backing: .buffered, defer: false)
+        defer { window.contentView = nil }
+        let sampler = PixelSampler(cgImage: image)
+        for zoom: CGFloat in [0.5, 1, 2] {
+            let canvas = PinAnnotationCanvasView(baseSampler: sampler, baseSize: area.size, imageScale: 1)
+            canvas.zoomProvider = { zoom }
+            window.contentView = canvas
+            for capsule in [false, true] {
+                canvas.style = AnnotationStyle(fontSize: 18, textCapsule: capsule)
+                canvas.startTextField(at: CGPoint(x: 10, y: 210), existing: nil)
+                guard let field = canvas.textField, let editor = field.currentEditor() as? NSTextView,
+                      let manager = editor.layoutManager, let container = editor.textContainer
+                else { return ["Missing system annotation text editor"] }
+                for part in ["第一行", "\n", "第二行文字较多需要自动换行末尾"] {
+                    editor.insertText(part, replacementRange: editor.selectedRange())
+                    manager.ensureLayout(for: container)
+                    guard abs(container.size.width - field.bounds.width) < 0.1,
+                          manager.usedRect(for: container).height <= field.bounds.height + 0.1,
+                          area.contains(canvas.editingOuterBox)
+                    else { return ["Annotation editor clipped its last line at zoom \(zoom)"] }
+                }
+                let preview = canvas.editingOuterBox
+                canvas.commitTextField()
+                guard case .text(let point, let value, let size, _) = canvas.doc.objects.last?.payload,
+                      value == "第一行\n第二行文字较多需要自动换行末尾",
+                      CGRect(origin: point, size: size) == preview
+                else { return ["Committing text moved its frame or changed line breaks"] }
+            }
+        }
         return []
     }
 
@@ -248,6 +398,15 @@ extension DebugSettingsPersistenceAudit {
             let symbol = action.symbol
             guard MSnipUITheme.menuSymbol(symbol)?.isTemplate == true else { return ["Missing menu icon: \(symbol)"] }
         }
+        // 走真实的菜单构建路径。状态项不挂到系统菜单栏，历史目录也与用户隔离。
+        let history = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: history) }
+        let owner = AppController(config: AppConfig())
+        owner.historyRing = CaptureHistoryRing(directoryURL: history)
+        owner.statusItem = NSStatusItem()
+        owner.rebuildMenu()
+        guard let menu = owner.statusItem.menu, !menu.items.isEmpty else { return ["Missing status menu"] }
+
         // 从真实工具栏收集符号，连同记住的同组工具、撤销组和录屏准备栏一起检查。
         let bar = ToolbarView()
         bar.canUndo = true
@@ -292,9 +451,7 @@ extension DebugSettingsPersistenceAudit {
             defer { NSGraphicsContext.restoreGraphicsState() }
             NSGraphicsContext.current = context
             let bounds = CGRect(origin: .zero, size: rep.size)
-            for symbol in symbols {
-                context.cgContext.clear(bounds)
-                ToolbarView.drawToolbarIcon(symbol, in: bounds, alpha: 1, tint: .black)
+            func checkInk(_ label: String, menuIcon: Bool) -> String? {
                 var minX = pixels, minY = pixels, maxX = -1, maxY = -1
                 var coverage = 0
                 for y in 0..<pixels {
@@ -306,13 +463,29 @@ extension DebugSettingsPersistenceAudit {
                         maxX = max(maxX, x); maxY = max(maxY, y)
                     }
                 }
-                let side = max(maxX - minX, maxY - minY) + 1
+                let height = maxY - minY + 1
+                let side = max(maxX - minX + 1, height)
                 let ink = coverage / (255 * scale * scale)
                 guard (12 * scale...18 * scale).contains(side), (20...105).contains(ink),
+                      !menuIcon || (11 * scale...15 * scale).contains(height),
                       abs(minX + maxX + 1 - pixels) <= 2 * scale,
                       abs(minY + maxY + 1 - pixels) <= 2 * scale else {
-                    return ["Toolbar icon \(symbol) at \(scale)x: \(side)px, coverage \(ink)"]
+                    return "\(label) at \(scale)x: \(maxX - minX + 1)×\(height)px, coverage \(ink)"
                 }
+                return nil
+            }
+            for symbol in symbols {
+                context.cgContext.clear(bounds)
+                ToolbarView.drawToolbarIcon(symbol, in: bounds, alpha: 1, tint: .black)
+                if let error = checkInk("Toolbar icon \(symbol)", menuIcon: false) { return [error] }
+            }
+            for item in menu.items where !item.isSeparatorItem {
+                guard let image = item.image, image.isTemplate else { return ["Missing menu template: \(item.title)"] }
+                context.cgContext.clear(bounds)
+                let x = GeekTheme.snap(bounds.midX - image.size.width / 2, scale: CGFloat(scale))
+                let y = GeekTheme.snap(bounds.midY - image.size.height / 2, scale: CGFloat(scale))
+                image.draw(in: CGRect(origin: CGPoint(x: x, y: y), size: image.size))
+                if let error = checkInk("Status menu icon \(item.title)", menuIcon: true) { return [error] }
             }
         }
         return []

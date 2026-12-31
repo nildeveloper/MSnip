@@ -839,7 +839,7 @@
 "圆角裁切滑块（配 ⌥ 重置）" = "Corner radius slider (⌥ resets)";
 "切换相对坐标" = "Toggle relative coordinates";
 "对齐底层窗口（配 ⌥ 抓独立窗口）" = "Snap to window (⌥ capture window)";
-"像素卡尺四向测距" = "Pixel ruler";
+"像素卡尺（加 ⇧ 切换十字线）" = "Pixel ruler (add ⇧ for crosshairs)";
 "画笔吸管取色" = "Eyedropper for pen color";
 "复制光标坐标" = "Copy pointer coordinates";
 "显示 / 隐藏取色放大镜" = "Show / hide magnifier";
@@ -1374,7 +1374,7 @@
 "对齐窗口 / 上次选区" = "Snap / Last area";
 "重选区域 / 直接退出" = "Reselect / Quit";
 "复制色值 / 切格式" = "Copy color / Format";
-"像素测距 / 复制坐标" = "Ruler / Copy XY";
+"测距 / 十字线 / 复制坐标" = "Ruler / Crosshairs / Copy XY";
 "相对坐标 / 显隐放大镜" = "Rel. XY / Loupe";
 "直接贴图 / 一键快存" = "Pin / Quick Save";
 "识字 / 原位翻译" = "OCR / Translate";

@@ -311,8 +311,9 @@ extension OverlayView {
                     syncMagnifierView()
                 }
             }
-        } else if autoSnap.lastPolledScreenPoint != nil {
+        } else if autoSnap.lastPolledScreenPoint != nil || crosshair?.isVisible == true {
             autoSnap.lastPolledScreenPoint = nil
+            crosshair?.move(to: nil)
             clearAllChromeHover()
         }
         if autoSnap.isGliding {

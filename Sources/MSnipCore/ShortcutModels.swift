@@ -286,7 +286,7 @@ public enum CanvasAction: String, CaseIterable, Codable, Sendable {
         case .backdropOrCoord: return L("切换相对坐标")
         case .watermark: return L("快捷水印面板（配 ⌥ 关闭）")
         case .snapWindow: return L("对齐底层窗口（配 ⌥ 抓独立窗口）")
-        case .caliper: return L("像素卡尺四向测距")
+        case .caliper: return L("像素卡尺（加 ⇧ 切换十字线）")
         case .eyedropper: return L("画笔吸管取色")
         case .copyCoord: return L("复制光标坐标")
         case .toggleMagnifier: return L("显示 / 隐藏取色放大镜")

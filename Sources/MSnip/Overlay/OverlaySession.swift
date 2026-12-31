@@ -153,6 +153,10 @@ final class OverlaySession {
                 guard let self, let view else { return }
                 for sibling in self.views where sibling !== view { sibling.setAutoSnapEnabled(on) }
             }
+            view.onCrosshairToggled = { [weak self, weak view] on in
+                guard let self, let view else { return }
+                for sibling in self.views where sibling !== view { sibling.setCrosshairEnabled(on) }
+            }
             view.onRecordingPrefsChanged = { [weak self, weak view] setup in
                 guard let self, let view else { return }
                 self.onRecordingPrefsUpdated?(setup)
@@ -372,6 +376,7 @@ final class OverlaySession {
         guard activeView !== selected else { return }
         activeView = selected
         for v in views where v !== selected {
+            v.crosshair?.move(to: nil)
             if v.selection != nil { v.clearSelectionFromSibling() }
             else {
                 // 没锁定选区的屏幕：连同自动识别框一起清掉（也作废还在后台跑的探测），否则两块屏会同时亮着识别框

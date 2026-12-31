@@ -4,6 +4,77 @@ import Foundation
 import MSnipCore
 import QuartzCore
 
+/// 只在开启时挂到已翻转的遮罩层上。中线占一个物理像素，半透明衬边让同色背景上的线也可见。
+@MainActor
+struct OverlayCrosshair {
+    private let horizontal = CALayer()
+    private let vertical = CALayer()
+    private let bounds: CGRect
+    private let scale: CGFloat
+
+    init(root: CALayer, bounds: CGRect, scale: CGFloat) {
+        self.bounds = bounds
+        self.scale = max(1, scale)
+        let pixel = 1 / self.scale
+        horizontal.bounds.size = CGSize(width: bounds.width, height: pixel)
+        vertical.bounds.size = CGSize(width: pixel, height: bounds.height)
+        for line in [horizontal, vertical] {
+            line.isHidden = true
+            line.contentsScale = self.scale
+            line.backgroundColor = MSnipUITheme.accent.cgColor
+            line.shadowColor = NSColor.white.cgColor
+            line.shadowOpacity = 0.28
+            line.shadowOffset = .zero
+            line.shadowRadius = 0
+            line.shadowPath = CGPath(rect: line.bounds.insetBy(dx: -pixel, dy: -pixel), transform: nil)
+            root.addSublayer(line)
+        }
+    }
+
+    var isVisible: Bool { !horizontal.isHidden }
+
+    func move(to point: CGPoint?) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        guard let point, bounds.contains(point) else {
+            horizontal.isHidden = true
+            vertical.isHidden = true
+            return
+        }
+        // 与放大镜所取的像素中心一致，移动时不解包底图，也不重画整屏。
+        func center(_ v: CGFloat) -> CGFloat { (floor(v * scale) + 0.5) / scale }
+        horizontal.position = CGPoint(x: bounds.midX, y: center(point.y))
+        vertical.position = CGPoint(x: center(point.x), y: bounds.midY)
+        horizontal.isHidden = false
+        vertical.isHidden = false
+    }
+
+    func remove() {
+        horizontal.removeFromSuperlayer()
+        vertical.removeFromSuperlayer()
+    }
+}
+
+extension OverlayView {
+    func setCrosshairEnabled(_ enabled: Bool) {
+        guard enabled != (crosshair != nil) else { return }
+        guard enabled, let root = dimSnapView.view.layer else {
+            crosshair?.remove()
+            crosshair = nil
+            return
+        }
+        caliperActive = false
+        crosshair = OverlayCrosshair(root: root, bounds: bounds, scale: snapshot.scaleFactor)
+        // 有选区时键盘焦点仍可能留在另一屏，按键时按实际指针位置显示。
+        if isOverlayVSyncActive, let window {
+            crosshair?.move(to: convert(window.convertPoint(fromScreen: NSEvent.mouseLocation), from: nil))
+        } else {
+            crosshair?.move(to: lastMousePoint)
+        }
+    }
+}
+
 /// 独立 120Hz 透明 GPU 图层承载的四向像素卡尺绘制器（复用 `GeekCustomDrawView`，免独立类元数据）
 @MainActor
 enum OverlayCaliperRenderer {
@@ -172,6 +243,11 @@ extension OverlayView {
         "\(keyUpper(first)) / \(keyUpper(second))"
     }
 
+    private var caliperTipRow: (key: String, desc: String) {
+        let key = keyUpper(.caliper)
+        return ("\(key) / ⇧\(key) / \(keyUpper(.copyCoord))", L("测距 / 十字线 / 复制坐标"))
+    }
+
     private func currentShortcutTipRows() -> [(key: String, desc: String)] {
         if isRecordingMode {
             let cancelKey = "\(L("Esc · 右键")) / \(keyUpper(.cancel))"
@@ -195,7 +271,7 @@ extension OverlayView {
         if selection == nil {
             return [
                 ("\(keyUpper(.copy)) / Tab", L("复制色值 / 切格式")),
-                (keyPair(.caliper, .copyCoord), L("像素测距 / 复制坐标")),
+                caliperTipRow,
                 (keyPair(.backdropOrCoord, .toggleMagnifier), L("相对坐标 / 显隐放大镜")),
                 (keyPair(.pin, .quickSave), L("直接贴图 / 一键快存")),
                 (keyPair(.ocr, .translate), L("识字 / 原位翻译")),
@@ -211,6 +287,7 @@ extension OverlayView {
             (keyPair(.pin, .quickSave), L("贴图 / 一键快存")),
             (tools, L("框 箭 笔 字 马赛克 橡皮")),
             ("↑↓←→ / ⌘Z", L("调工具大小 / 撤销")),
+            caliperTipRow,
             ("\(keyUpper(.ocr)) / ⇧\(keyUpper(.ocr)) / \(keyUpper(.translate))", L("识字 / 公式 / 翻译")),
             (keyPair(.longShot, .record), L("长截图 / 录制视频")),
             ("\(L("Esc · 右键")) / \(keyUpper(.cancel))", L("逐层退回 / 直接退出"))

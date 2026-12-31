@@ -430,6 +430,7 @@ enum DebugSettingsPersistenceAudit {
         failures += auditTranslationOutsideClicks()
         failures += auditAnnotationPreferences()
         failures += auditCaptureTool()
+        failures += auditCrosshair()
         failures += auditPolylineInput()
         failures += auditToolbarSymbols()
         return failures

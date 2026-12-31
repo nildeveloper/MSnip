@@ -230,6 +230,7 @@ MSnip uses Swift and native macOS frameworks with no third-party dependencies. I
 
 **Markup tips**
 
+- Press `⇧Z` during capture to toggle full-screen crosshairs for aligning distant elements. They follow the pointer as you drag and stay out of the captured image. Press `Z` to switch to the pixel ruler. If you remap the ruler, use `Shift` with the new key to toggle crosshairs.
 - Select Line or Arrow and turn on polyline mode in the style bar. Click to start and add corners. Double-click or press `Return` to finish. Use `⌘Z` or `Delete` to remove the last point and `Esc` to discard the draft. Drag to draw a single segment.
 - In **Settings → General → Default tool after selection**, pick a tool such as Rectangle or reuse the last tool. The default is **None**, so you can drag to move the selection. With a tool active, hold `Space` and drag to move it.
 - Captures, pins, and image editors share colors and styles. MSnip remembers line width, text size, and redaction size separately.

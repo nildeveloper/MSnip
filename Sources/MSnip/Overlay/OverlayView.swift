@@ -17,6 +17,7 @@ final class OverlayView: NSView, NSTextFieldDelegate {
     let saveMenu = OverlaySaveMenuView()
     let caliperView = GeekCustomDrawView(flipped: true, passThrough: true)
     var caliperMeasurement: PixelCaliperResult?
+    var crosshair: OverlayCrosshair?
     let magnifierView = OverlayMagnifierLayerView()
     var dimSnapView = OverlayDimAndSnapLayers()
     let hudPillView = OverlayHudPillView()
@@ -52,6 +53,7 @@ final class OverlayView: NSView, NSTextFieldDelegate {
     var onPrefsChanged: ((ColorCopyFormat, Bool) -> Void)?
     /// 截图中按键临时开关自动识别后通知其他屏幕同步（不写入设置）
     var onAutoSnapToggled: ((Bool) -> Void)?
+    var onCrosshairToggled: ((Bool) -> Void)?
     var onRecordingPrefsChanged: ((ToolbarView.RecordingSetup) -> Void)?
     var onRecordingMicrophoneRequest: (() -> Void)?
     var onRecordingModeChanged: ((Bool) -> Void)?
@@ -88,7 +90,9 @@ final class OverlayView: NSView, NSTextFieldDelegate {
         onStartRecording = nil; onCancel = nil
         onPrefsChanged = nil; onRecordingPrefsChanged = nil; onRecordingModeChanged = nil
         onRecordingMicrophoneRequest = nil
-        onWatermarkConfigChanged = nil; onCornerRadiusChanged = nil; onAutoSnapToggled = nil
+        onWatermarkConfigChanged = nil; onCornerRadiusChanged = nil
+        onAutoSnapToggled = nil; onCrosshairToggled = nil
+        setCrosshairEnabled(false)
     }
 
     func keyUpper(_ action: CanvasAction) -> String {
@@ -100,7 +104,10 @@ final class OverlayView: NSView, NSTextFieldDelegate {
     var hoveredAutoRect: CGRect? { autoSnap.hoveredRect(hasSelection: selection != nil) }
 
     // 取色放大镜、快捷键提示与选区增强状态
-    var lastMousePoint: CGPoint?
+    var lastMousePoint: CGPoint? {
+        // 另一屏锁定选区时，悬停逻辑会清空此值。十字线仍跟随指针，离屏才隐藏。
+        didSet { if let lastMousePoint { crosshair?.move(to: lastMousePoint) } }
+    }
     var colorCopyFormat: ColorCopyFormat { didSet { syncMagnifierView() } }
     var showShortcutTips: Bool { didSet { syncShortcutTipsView() } }
     var autoSnapEnabled: Bool

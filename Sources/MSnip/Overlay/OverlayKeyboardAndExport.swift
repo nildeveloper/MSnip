@@ -146,7 +146,7 @@ extension OverlayView {
             case .cancel:          onCancel?()
             case .snapWindow:      snapSelectionToUnderlyingWindow()
             case .eraser:          if let prev = lastHistorySelection { selection = Geometry.clampRect(prev, within: bounds) }
-            case .caliper:         if !shift && !opt && !isRepeat { caliperActive.toggle() }
+            case .caliper:         if !opt && !isRepeat { toggleCaliperOrCrosshair(shift: shift) }
             case .toggleMagnifier: if !shift && !opt && !isRepeat { magnifierVisibilityOverride = magnifierView.isHidden }
             case .backdropOrCoord: useRelativeCoordinates.toggle()
             case .toggleTips:      showShortcutTips.toggle(); onPrefsChanged?(colorCopyFormat, showShortcutTips)
@@ -199,7 +199,7 @@ extension OverlayView {
         case .text:       toggleToolShortcut(.text)
         case .mosaic:     toggleToolShortcut(shift ? .gaussianBlur : .mosaic)
         case .step:       toggleToolShortcut(.step)
-        case .caliper:    if !shift && !opt && !isRepeat { caliperActive.toggle() }
+        case .caliper:    if !opt && !isRepeat { toggleCaliperOrCrosshair(shift: shift) }
         case .ocr:
             if shift { exportAndFinish(mode: .recognizeLatex) } else { runOCR(optionHeld: opt) }
         case .translate:
@@ -239,6 +239,15 @@ extension OverlayView {
             if !isRepeat { toggleAutoSnapForSession() }
         }
         return true
+    }
+
+    private func toggleCaliperOrCrosshair(shift: Bool) {
+        if shift || crosshair != nil {
+            let enable = crosshair == nil
+            setCrosshairEnabled(enable)
+            onCrosshairToggled?(enable)
+        }
+        if !shift { caliperActive.toggle() }
     }
 
     /// 本次截图临时开关自动识别（不改设置），其他屏幕同步
