@@ -138,7 +138,7 @@ extension OverlayView {
     func applyStyleAction(_ action: ToolbarView.Action) {
         if case .togglePolyline = action { finishPolyline() }
         annotationSettings.apply(action, for: activeStyleTool, style: &style, document: &doc,
-                                 selected: isEditingText ? nil : selectedObjectIndex)
+                                 selected: isEditingText ? nil : selectedObjectIndex, within: selection ?? bounds)
         if polyline.isActive { draftAnnotation = polyline.annotation(style: style) }
         applyTextFieldVisualStyle()
         subbar.syncStyle(style, tool: activeStyleTool)

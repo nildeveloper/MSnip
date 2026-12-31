@@ -74,7 +74,7 @@ final class AnnotationSettings {
     }
 
     func apply(_ action: ToolbarView.Action, for tool: ToolKind?, style: inout AnnotationStyle,
-               document: inout AnnotationDocument, selected: Int?) {
+               document: inout AnnotationDocument, selected: Int?, within limit: CGRect) {
         var saved = value.style
         var editObject = true
         switch action {
@@ -119,13 +119,13 @@ final class AnnotationSettings {
         guard editObject, let selected, document.objects.indices.contains(selected) else { return }
         document.modifyWithHistory(at: selected) { item in
             switch action {
-            case .selectStroke: item.resize(like: style)
+            case .selectStroke: item.resize(like: style, within: limit)
             case .selectColor:
                 if tool == .solidRedaction { item.style.redactionColor = style.redactionColor }
                 else { item.style.color = style.color }
             case .toggleTextCapsule:
                 item.style.textCapsule = style.textCapsule
-                item.resize(like: style)
+                item.resize(like: style, within: limit)
             case .selectArrowStyle: item.style.arrowStyle = style.arrowStyle
             case .selectShapeStyle: item.style.shapeStyle = style.shapeStyle
             case .toggleDashed: item.style.dashed = style.dashed

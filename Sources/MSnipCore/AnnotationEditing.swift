@@ -364,6 +364,7 @@ public extension Annotation {
         to target: CGPoint,
         shift: Bool = false,
         minBoxSize: CGFloat = 6.0,
+        within limit: CGRect? = nil,
         measureText: ((String, CGFloat, Bool) -> CGSize)? = nil
     ) -> Annotation {
         var out = initial
@@ -397,12 +398,18 @@ public extension Annotation {
             let v = ((target.y - anchor.y) * sySign) / initBox.height
             let rawScale = max(0.15, (u + v) * 0.5)
             let nextFont = min(96.0, max(10.0, (initial.style.fontSize * rawScale * 2.0).rounded() / 2.0))
+            out.style.fontSize = nextFont
+            if let limit {
+                let box = AnnotationTextLayout(out.style).frame(content, at: anchor, within: limit,
+                                                                fromRight: sxSign < 0, fromBottom: sySign < 0)
+                out.payload = .text(origin: box.origin, content: content, measuredSize: box.size, tail: tail)
+                return out
+            }
             let ratio = nextFont / max(1.0, initial.style.fontSize)
             let nextSize = measureText?(content, nextFont, initial.style.textCapsule)
                 ?? CGSize(width: max(20, initBox.width * ratio), height: max(20, initBox.height * ratio))
             let newX = (handle == .topLeft || handle == .bottomLeft) ? (anchor.x - nextSize.width) : anchor.x
             let newY = (handle == .topLeft || handle == .topRight) ? (anchor.y - nextSize.height) : anchor.y
-            out.style.fontSize = nextFont
             out.payload = .text(origin: CGPoint(x: newX, y: newY), content: content, measuredSize: nextSize, tail: tail)
             return out
         }

@@ -244,7 +244,7 @@ public struct Annotation: Equatable, Identifiable, Sendable {
     }
 
     /// 只采用 `other` 的大小，颜色等样式不变。文字按新字号重新测量。
-    public mutating func resize(like other: AnnotationStyle) {
+    public mutating func resize(like other: AnnotationStyle, within limit: CGRect? = nil) {
         switch payload {
         case .text: style.fontSize = other.fontSize
         case .solidRedaction: return
@@ -252,8 +252,8 @@ public struct Annotation: Equatable, Identifiable, Sendable {
         default: style.lineWidth = other.lineWidth
         }
         guard case .text(let origin, let content, _, let tail) = payload else { return }
-        let size = AnnotationRenderer.measureText(content, fontSize: style.fontSize, capsule: style.textCapsule)
-        payload = .text(origin: origin, content: content, measuredSize: size, tail: tail)
+        let box = AnnotationTextLayout(style).frame(content, at: origin, within: limit)
+        payload = .text(origin: box.origin, content: content, measuredSize: box.size, tail: tail)
     }
 
     /// 包含线宽或箭头余量的外接包围盒（供选中框与脏区刷新使用）

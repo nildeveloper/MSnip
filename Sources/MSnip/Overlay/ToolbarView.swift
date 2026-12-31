@@ -617,8 +617,7 @@ enum AnnotationTextEditorChrome {
         return capsule ? L("输入胶囊标签（⇧↩ 换行 · ⌘B 切纯字）") : L("输入文字（⇧↩ 换行 · ⌘B 切胶囊底）")
     }
 
-    static func styleField(_ field: NSTextField, style: AnnotationStyle, hasTail: Bool, zoom: CGFloat = 1.0) {
-        let z = max(0.05, zoom)
+    static func styleField(_ field: NSTextField, style: AnnotationStyle, hasTail: Bool) {
         field.isBordered = false
         field.drawsBackground = false
         field.focusRingType = .none
@@ -627,7 +626,7 @@ enum AnnotationTextEditorChrome {
         field.cell?.wraps = true
         field.cell?.isScrollable = false
         field.wantsLayer = true
-        let font = NSFont.systemFont(ofSize: style.fontSize * z, weight: .semibold)
+        let font = NSFont.systemFont(ofSize: style.fontSize, weight: .semibold)
         field.font = font
 
         let luma = 0.299 * Double(style.color.r) + 0.587 * Double(style.color.g) + 0.114 * Double(style.color.b)
@@ -647,51 +646,27 @@ enum AnnotationTextEditorChrome {
         }
     }
 
-    private static func measureFieldLogical(_ sample: String, font: NSFont, zoom z: CGFloat, padX: CGFloat, padY: CGFloat, maxInnerLogical: CGFloat) -> CGSize {
-        let b = (sample as NSString).boundingRect(
-            with: CGSize(width: max(16.0, maxInnerLogical * z - 6.0), height: 2000),
-            options: [.usesLineFragmentOrigin, .usesFontLeading],
-            attributes: [.font: font]
-        ).size
-        return CGSize(width: ceil((b.width + 8.0) / z) + padX * 2, height: ceil((b.height + 4.0) / z) + padY * 2)
-    }
-
-    static func layoutFrames(
-        text: String,
-        origin: CGPoint,
-        tail: CGPoint? = nil,
-        style: AnnotationStyle,
-        limit: CGRect,
-        zoom: CGFloat = 1.0
-    ) -> (outerLogical: CGRect, fieldFrame: CGRect) {
-        let z = max(0.05, zoom)
-        let sample = text.isEmpty ? placeholder(capsule: style.textCapsule, hasTail: tail != nil) : (text.hasSuffix("\n") ? text + " " : text)
-        let padX: CGFloat = style.textCapsule ? max(7.0, round(style.fontSize * 0.52) - 2.0) : 0
-        let padY: CGFloat = style.textCapsule ? max(4.0, round(style.fontSize * 0.28) - 1.0) : 0
-        // 按 NSTextField 实际渲染字号（fontSize * z）测量：避开 SF Pro 20pt 以下光学校正变宽，并补足 NSTextFieldCell 固定水平内边距
-        let fieldFont = NSFont.systemFont(ofSize: style.fontSize * z, weight: .semibold)
-        let logicalRaw = AnnotationRenderer.measureText(sample, fontSize: style.fontSize, capsule: style.textCapsule)
-        let fieldRaw = measureFieldLogical(sample, font: fieldFont, zoom: z, padX: padX, padY: padY, maxInnerLogical: 2000)
-        let raw = CGSize(width: max(logicalRaw.width, fieldRaw.width), height: max(logicalRaw.height, fieldRaw.height))
-        var desiredW: CGFloat = text.isEmpty ? max(96.0, raw.width + 8.0) : max(44.0, raw.width + 8.0)
-        if text.isEmpty, let tail, tail.x > origin.x + 80.0 {
-            desiredW = min(desiredW, max(96.0, tail.x - origin.x - 10.0))
+    /// 用画布原始字号排版。直接缩放字号会改变系统字体的字宽和换行点。
+    static func layoutFrames(field: NSTextField, origin: CGPoint, tail: CGPoint?,
+                             layout: AnnotationTextLayout, limit: CGRect)
+        -> (outerLogical: CGRect, fieldFrame: CGRect) {
+        let text = field.stringValue
+        let sample = text.isEmpty ? (field.placeholderAttributedString?.string ?? "") : text
+        var area = limit
+        if text.isEmpty, let tail, tail.x > origin.x + 80 {
+            area.size.width = min(limit.width, origin.x - limit.minX + max(96, tail.x - origin.x - 10))
         }
-        let maxW = max(80.0, limit.maxX - origin.x)
-        let outW = ceil(min(maxW, desiredW))
-        let measured: CGSize = (raw.width > outW)
-            ? measureFieldLogical(sample, font: fieldFont, zoom: z, padX: padX, padY: padY, maxInnerLogical: max(20.0, outW - padX * 2))
-            : raw
-        let minLineH = ceil(style.fontSize * (style.textCapsule ? 1.55 : 1.35))
-        let maxH = max(minLineH, limit.maxY - origin.y)
-        let outH = ceil(min(maxH, max(measured.height, minLineH)))
-        let outer = CGRect(x: origin.x, y: origin.y, width: outW, height: outH)
-        let inner = CGRect(
-            x: (outer.minX + padX) * z,
-            y: (outer.minY + padY) * z,
-            width: max(24.0, (outer.width - padX * 2) * z),
-            height: max(20.0, (outer.height - padY * 2) * z)
-        )
+        var outer = layout.frame(sample, at: origin, within: area)
+        // 无边框 NSTextField 两侧各有 2 点内边距。保留实际行高，包括换行后的空白行。
+        let insetX = layout.padX - 2, insetY = layout.padY - 1
+        let width = max(1, outer.width - 2 * insetX)
+        let bounds = CGRect(x: 0, y: 0, width: width, height: CGFloat.greatestFiniteMagnitude)
+        if let height = field.cell?.cellSize(forBounds: bounds).height {
+            outer.size.height = max(outer.height, ceil(height) + 2 * insetY)
+        }
+        outer = Geometry.clampRect(outer, within: area)
+        let inner = CGRect(x: outer.minX + insetX, y: outer.minY + insetY,
+                           width: width, height: max(1, outer.height - 2 * insetY))
         return (outer, inner)
     }
 

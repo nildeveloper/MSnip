@@ -391,9 +391,7 @@ extension OverlayView {
                 handle: handle,
                 to: clamped,
                 shift: shift,
-                measureText: { text, fontSize, capsule in
-                    AnnotationRenderer.measureText(text, fontSize: fontSize, capsule: capsule)
-                }
+                within: selection ?? bounds
             )
             doc.updateWithoutHistory(at: index) { $0 = resized }
             if case .text = resized.payload { syncStyleFromSelectedObject() }
@@ -594,11 +592,8 @@ extension OverlayView {
     func resizeTextFieldToFit() {
         guard let field = textField, let origin = editingTextOrigin else { return }
         let frames = AnnotationTextEditorChrome.layoutFrames(
-            text: field.stringValue,
-            origin: origin,
-            tail: editingTextTail,
-            style: style,
-            limit: selection ?? bounds
+            field: field, origin: origin, tail: editingTextTail,
+            layout: doc.textLayout(style, replacing: editingExistingIndex), limit: selection ?? bounds
         )
         editingTextOuterBox = frames.outerLogical
         field.frame = frames.fieldFrame
@@ -622,7 +617,8 @@ extension OverlayView {
         editingExistingIndex = nil
         window?.makeFirstResponder(self)
 
-        selectedObjectIndex = doc.commitText(content, at: origin, tail: tail, style: style, replacing: existing)
+        selectedObjectIndex = doc.commitText(content, at: origin, tail: tail, style: style,
+                                             replacing: existing, within: selection ?? bounds)
         if existing == nil, selectedObjectIndex != nil { annotationSettings.select(.text) }
         syncShortcutTipsView()
         needsDisplay = true

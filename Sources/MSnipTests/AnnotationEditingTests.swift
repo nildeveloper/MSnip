@@ -421,6 +421,7 @@ func testAnnotationEditingUpgrades() {
 
 func testSharedAnnotationInput() {
     testPolylineEditing()
+    testWrappedAnnotationText()
     var sized = AnnotationStyle()
     sized.setSize(40)
     check(sized.lineWidth == 18 && sized.fontSize == 64 && sized.mosaicBlockSize == 36, "标注大小不能超过上限")
@@ -468,6 +469,75 @@ func testSharedAnnotationInput() {
     check(origin(9, 5, shift: true) == CGPoint(x: 29, y: 20) && origin(5, 9, shift: true) == CGPoint(x: 20, y: 29)
           && origin(5, 5, shift: true) == CGPoint(x: 25, y: 20), "按住 Shift 只沿较大的方向移动")
     check(origin(900, 0, shift: false, within: CGRect(x: 0, y: 0, width: 200, height: 200)).x < 200, "拖出边界后仍须能抓回")
+}
+
+private func testWrappedAnnotationText() {
+    let area = CGRect(x: 30, y: 40, width: 180, height: 200)
+    let start = CGPoint(x: area.minX + 10, y: area.minY + 10)
+    let prefix = "第一行\n第二行文字较多需要自动换行"
+    let full = prefix + "末尾"
+    let ctx = CGContext(data: nil, width: Int(area.maxX * 2), height: Int(area.maxY * 2),
+                        bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    ctx.setFillColor(CGColor(gray: 0, alpha: 1))
+    ctx.fill(CGRect(x: 0, y: 0, width: ctx.width, height: ctx.height))
+    let background = PixelSampler(cgImage: ctx.makeImage()!)
+    for capsule in [false, true] {
+        // 两种样式都用黑底白字，只统计新增的白色笔画，排除胶囊边框和阴影。
+        let style = AnnotationStyle(color: capsule ? RGBAColor(0, 0, 0) : RGBAColor(255, 255, 255),
+                                    fontSize: 18, textCapsule: capsule)
+        var doc = AnnotationDocument()
+        guard let index = doc.commitText(prefix, at: start, tail: nil, style: style, replacing: nil, within: area)
+        else { check(false, "窄选区内应能创建多行文字"); return }
+        let before = doc.objects[index]
+        guard doc.commitText(full, at: start, tail: nil, style: style, replacing: index, within: area) == index,
+              case .text(let origin, let value, let size, _) = doc.objects[index].payload
+        else { check(false, "重新编辑应更新原文字对象"); return }
+        let after = doc.objects[index]
+        let twoLines = AnnotationRenderer.measureText(full, fontSize: style.fontSize, capsule: capsule)
+        check(after.id == before.id && value == full, "重新编辑应保留原标注和手动换行，自动折行不能写入正文")
+        check(size.height > twoLines.height && area.contains(CGRect(origin: origin, size: size)),
+              "自动折行后的文字框应增高并完整落在选区内")
+        for scale: CGFloat in [1, 2] {
+            func render(_ item: Annotation) -> PixelSampler? {
+                AnnotationRenderer.bakeExportImage(sampler: background, selection: area, imageScale: scale,
+                                                   annotations: [item]).map { PixelSampler(cgImage: $0) }
+            }
+            guard let old = render(before), let new = render(after) else { check(false, "多行文字导出失败"); return }
+            let firstRow = Int((origin.y - area.minY + twoLines.height) * scale)
+            var addedInk = 0
+            for y in firstRow..<new.height {
+                for x in 0..<new.width where new.sampleRGB(px: x, py: y).0 > 180 && old.sampleRGB(px: x, py: y).0 < 100 {
+                    addedInk += 1
+                }
+            }
+            check(addedInk > 10, "折到后续行的「末尾」两字应出现在导出图里（\(scale)×，胶囊 \(capsule)）")
+        }
+        check(doc.undo() && doc.objects == [before] && doc.redo() && doc.objects == [after],
+              "重新编辑多行文字应能一步撤销和重做")
+        let corner = CGPoint(x: area.maxX - 4, y: area.maxY - 4)
+        let lines = "第一\n第二\n第三"
+        guard let i = doc.commitText(lines, at: corner, tail: start, style: style, replacing: nil, within: area),
+              case .text(let p, _, let measured, let tail) = doc.objects[i].payload
+        else { check(false, "选区右下角应能创建多行文字"); return }
+        check(measured.height >= AnnotationRenderer.measureText(lines, fontSize: style.fontSize, capsule: capsule).height
+              && area.contains(CGRect(origin: p, size: measured)) && tail == start,
+              "右下角空间不足时应挪动文字框，保留末行高度和引导线落点")
+
+        let wide = CGRect(x: 0, y: 0, width: area.maxX, height: area.maxY)
+        doc.updateWithoutHistory(at: index) { $0.translate(dx: -30, dy: 0) }
+        let moved = doc.objects[index]
+        _ = doc.commitText(full, at: CGPoint(x: origin.x - 30, y: origin.y), tail: nil,
+                           style: style, replacing: index, within: wide)
+        check(doc.objects[index] == moved, "向左拖动后重新编辑同一段文字，不应改变折行位置")
+        var enlarged = after
+        enlarged.resize(like: AnnotationStyle(fontSize: 23), within: area)
+        let dragged = Annotation.resizedAnnotation(from: after, handle: .bottomRight,
+                                                  to: CGPoint(x: area.maxX, y: area.midY + 40), within: area)
+        for item in [enlarged, dragged] {
+            check(item.handleBox.map(area.contains) == true, "调大字号和拖拽缩放后仍应按选区宽度折行")
+        }
+    }
 }
 
 private func testPolylineEditing() {

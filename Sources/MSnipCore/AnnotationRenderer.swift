@@ -11,20 +11,8 @@ public enum AnnotationRenderer {
     }
 
     /// 测量文本在给定字号与样式（纯字/胶囊底色块）下的排版尺寸（供命中框与布局缓存）
-    public static func measureText(_ text: String, fontSize: CGFloat, capsule: Bool = false, maxWidth: CGFloat = 2000) -> CGSize {
-        let attrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: fontSize, weight: .semibold)]
-        let padX: CGFloat = capsule ? max(9.0, round(fontSize * 0.52)) : 2.0
-        let padY: CGFloat = capsule ? max(5.0, round(fontSize * 0.28)) : 1.0
-        let innerMaxW = max(20.0, maxWidth - padX * 2)
-        let size = (text as NSString).boundingRect(
-            with: CGSize(width: innerMaxW, height: 2000),
-            options: [.usesLineFragmentOrigin, .usesFontLeading],
-            attributes: attrs
-        ).size
-        if capsule {
-            return CGSize(width: ceil(max(24, size.width + padX * 2)), height: ceil(max(fontSize * 1.5, size.height + padY * 2)))
-        }
-        return CGSize(width: ceil(max(12, size.width + padX * 2)), height: ceil(max(fontSize * 1.25, size.height + padY * 2)))
+    public static func measureText(_ text: String, fontSize: CGFloat, capsule: Bool = false, maxWidth: CGFloat = .greatestFiniteMagnitude) -> CGSize {
+        AnnotationTextLayout(fontSize: fontSize, capsule: capsule).measure(text, maxWidth: maxWidth)
     }
 
     /// 在已翻转为「左上角原点」的 `CGContext` 上绘制全部标注与草稿
@@ -183,7 +171,7 @@ public enum AnnotationRenderer {
             } else if item.style.textCapsule {
                 AnnotationEffectsRenderer.drawCapsuleText(content, at: origin, measuredSize: measured, style: item.style, in: ctx)
             } else {
-                drawText(content, at: origin, style: item.style, in: ctx)
+                drawText(content, in: CGRect(origin: origin, size: measured), style: item.style, context: ctx)
             }
         }
         ctx.restoreGState()
@@ -291,7 +279,7 @@ public enum AnnotationRenderer {
 
     // MARK: - Private Text Helpers
 
-    private static func drawText(_ text: String, at origin: CGPoint, style: AnnotationStyle, in ctx: CGContext) {
+    private static func drawText(_ text: String, in box: CGRect, style: AnnotationStyle, context ctx: CGContext) {
         let prev = NSGraphicsContext.current
         NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: true)
         defer { NSGraphicsContext.current = prev }
@@ -307,9 +295,9 @@ public enum AnnotationRenderer {
         shadow.shadowOffset = NSSize(width: 0, height: -1)
         shadow.shadowBlurRadius = 2.2
         // AppKit 同时填充和描边会把相交笔画的内部轮廓也画出来。最后填字，覆盖内部接缝。
-        let string = text as NSString
-        string.draw(at: origin, withAttributes: [.font: font, .strokeColor: outline, .strokeWidth: 2.0, .shadow: shadow])
-        string.draw(at: origin, withAttributes: [.font: font, .foregroundColor: NSColor(cgColor: color.cgColor) ?? .white])
+        let layout = AnnotationTextLayout(style)
+        layout.draw(text, in: box, attributes: [.font: font, .strokeColor: outline, .strokeWidth: 2.0, .shadow: shadow])
+        layout.draw(text, in: box, attributes: [.font: font, .foregroundColor: NSColor(cgColor: color.cgColor) ?? .white])
     }
 }
 
@@ -481,17 +469,8 @@ enum AnnotationEffectsRenderer {
             .foregroundColor: fgColor
         ]
 
-        let rawSz = (text as NSString).boundingRect(
-            with: CGSize(width: 2000, height: 2000),
-            options: [.usesLineFragmentOrigin, .usesFontLeading],
-            attributes: attrs
-        ).size
-        let padX = max(9.0, round(style.fontSize * 0.52))
-        let padY = max(5.0, round(style.fontSize * 0.28))
-        let pillW = max(measuredSize.width, ceil(rawSz.width + padX * 2))
-        let pillH = max(measuredSize.height, ceil(rawSz.height + padY * 2))
-        let pillRect = CGRect(origin: origin, size: CGSize(width: pillW, height: pillH))
-        let radius = min(12.0, pillH * 0.42)
+        let pillRect = CGRect(origin: origin, size: measuredSize)
+        let radius = min(12.0, pillRect.height * 0.42)
         let pillPath = CGPath(roundedRect: pillRect, cornerWidth: radius, cornerHeight: radius, transform: nil)
 
         ctx.saveGState()
@@ -518,13 +497,7 @@ enum AnnotationEffectsRenderer {
         let prev = NSGraphicsContext.current
         NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: true)
         defer { NSGraphicsContext.current = prev }
-        (text as NSString).draw(
-            at: CGPoint(
-                x: pillRect.minX + (pillW - rawSz.width) * 0.5,
-                y: pillRect.minY + (pillH - rawSz.height) * 0.5
-            ),
-            withAttributes: attrs
-        )
+        AnnotationTextLayout(style).draw(text, in: pillRect, attributes: attrs)
     }
 }
 

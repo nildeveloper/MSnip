@@ -56,9 +56,14 @@ public struct AnnotationDocument: Sendable {
         objects.append(annotation)
     }
 
+    package func textLayout(_ style: AnnotationStyle, replacing index: Int?) -> AnnotationTextLayout {
+        let previous = index.flatMap { objects.indices.contains($0) ? objects[$0] : nil }
+        return AnnotationTextLayout(style, editing: previous)
+    }
+
     /// 截图和图片编辑共用。保留原标注的身份和引导线，空白输入删除旧文字，整次编辑可一步撤销。
     public mutating func commitText(_ raw: String, at origin: CGPoint, tail: CGPoint?,
-                                    style: AnnotationStyle, replacing index: Int?) -> Int? {
+                                    style: AnnotationStyle, replacing index: Int?, within limit: CGRect? = nil) -> Int? {
         if let index {
             guard objects.indices.contains(index), case .text = objects[index].payload else { return nil }
         }
@@ -67,8 +72,9 @@ public struct AnnotationDocument: Sendable {
             if let index { remove(at: index) }
             return nil
         }
-        let size = AnnotationRenderer.measureText(content, fontSize: style.fontSize, capsule: style.textCapsule)
-        let text = AnnotationPayload.text(origin: origin, content: content, measuredSize: size, tail: tail)
+        let layout = textLayout(style, replacing: index)
+        let box = layout.frame(content, at: origin, within: limit)
+        let text = AnnotationPayload.text(origin: box.origin, content: content, measuredSize: box.size, tail: tail)
         if let index {
             modifyWithHistory(at: index) {
                 $0.style = style

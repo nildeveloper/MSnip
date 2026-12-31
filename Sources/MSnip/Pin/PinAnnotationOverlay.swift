@@ -55,6 +55,7 @@ final class PinAnnotationCanvasView: NSView, NSTextFieldDelegate {
     var copiedAnnotation: Annotation?
     var pasteCascadeCount: Int = 0
     var textField: NSTextField?
+    private let textFieldHost = NSView()
     var editingOrigin: CGPoint?
     var editingTail: CGPoint?
     var editingOuterBox: CGRect = .zero
@@ -316,7 +317,7 @@ final class PinAnnotationCanvasView: NSView, NSTextFieldDelegate {
                 handle: handle,
                 to: p,
                 shift: shift,
-                measureText: { AnnotationRenderer.measureText($0, fontSize: $1, capsule: $2) }
+                within: CGRect(origin: .zero, size: baseSize)
             )
             doc.updateWithoutHistory(at: index) { $0 = resized }
             if case .text = resized.payload { syncStyleFromSelectedObject(); onDocStateChanged?() }
@@ -502,7 +503,7 @@ extension PinAnnotationCanvasView {
     func changeStyle(_ action: ToolbarView.Action) {
         if case .togglePolyline = action { finishPolyline() }
         annotationSettings.apply(action, for: activeStyleTool, style: &style, document: &doc,
-                                 selected: textField == nil ? selectedIndex : nil)
+                                 selected: textField == nil ? selectedIndex : nil, within: CGRect(origin: .zero, size: baseSize))
         if polyline.isActive { draftAnnotation = polyline.annotation(style: style) }
         if textField != nil { refreshLiveTextField() }
         onDocStateChanged?()
@@ -667,23 +668,30 @@ extension PinAnnotationCanvasView {
         editingOrigin = origin; editingTail = resolvedTail
         let tf = NSTextField(frame: .zero)
         tf.stringValue = text; tf.tag = IMEWindowLevelPolicy.imeTextFieldTag; tf.delegate = self
-        addSubview(tf); textField = tf
+        addSubview(textFieldHost)
+        textFieldHost.addSubview(tf); textField = tf
         refreshLiveTextField(); window?.makeFirstResponder(tf)
     }
 
     func refreshLiveTextField() {
         guard let tf = textField else { return }
-        AnnotationTextEditorChrome.styleField(tf, style: style, hasTail: editingTail != nil, zoom: zoomProvider())
+        AnnotationTextEditorChrome.styleField(tf, style: style, hasTail: editingTail != nil)
         resizePinTextField()
     }
 
     private func resizePinTextField() {
         guard let tf = textField, let origin = editingOrigin else { return }
         let frames = AnnotationTextEditorChrome.layoutFrames(
-            text: tf.stringValue, origin: origin, tail: editingTail, style: style,
-            limit: CGRect(origin: .zero, size: baseSize), zoom: zoomProvider()
+            field: tf, origin: origin, tail: editingTail,
+            layout: doc.textLayout(style, replacing: editingIndex), limit: CGRect(origin: .zero, size: baseSize)
         )
-        editingOuterBox = frames.outerLogical; tf.frame = frames.fieldFrame; needsDisplay = true
+        editingOuterBox = frames.outerLogical
+        // 只缩放外层。直接改变正在编辑的 NSTextField 的 bounds，换行时系统会把视图宽度当成排版宽度。
+        let z = max(0.05, zoomProvider())
+        textFieldHost.frame = frames.fieldFrame.applying(CGAffineTransform(scaleX: z, y: z))
+        textFieldHost.bounds = CGRect(origin: .zero, size: frames.fieldFrame.size)
+        tf.frame = textFieldHost.bounds
+        needsDisplay = true
     }
 
     func controlTextDidChange(_ obj: Notification) { resizePinTextField() }
@@ -692,16 +700,17 @@ extension PinAnnotationCanvasView {
         guard let tf = textField, let origin = editingOrigin else { return }
         let content = tf.stringValue
         let tail = editingTail
-        tf.removeFromSuperview()
+        tf.removeFromSuperview(); textFieldHost.removeFromSuperview()
         textField = nil; editingOrigin = nil; editingTail = nil; editingOuterBox = .zero
         let editIdx = editingIndex; editingIndex = nil
-        selectedIndex = doc.commitText(content, at: origin, tail: tail, style: style, replacing: editIdx)
+        selectedIndex = doc.commitText(content, at: origin, tail: tail, style: style,
+                                       replacing: editIdx, within: CGRect(origin: .zero, size: baseSize))
         onDocStateChanged?()
     }
 
     func cancelTextField() {
         guard let tf = textField else { return }
-        tf.removeFromSuperview()
+        tf.removeFromSuperview(); textFieldHost.removeFromSuperview()
         textField = nil; editingOrigin = nil; editingTail = nil; editingOuterBox = .zero
         let editIdx = editingIndex; editingIndex = nil
         selectedIndex = editIdx
