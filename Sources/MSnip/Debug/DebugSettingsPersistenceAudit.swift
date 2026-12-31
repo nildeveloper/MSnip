@@ -453,7 +453,7 @@ enum DebugSettingsPersistenceAudit {
         for _ in 0..<2 {
             app.config.showMenuBarIcon = true
             app.rebuildMenu()
-            guard let item = app.statusItem, let menu = item.menu, app.statusBarMouseMonitor != nil else {
+            guard let item = app.statusItem, item.isVisible, let menu = item.menu, app.statusBarMouseMonitor != nil else {
                 return ["Enabling the menu bar did not install the menu and monitor"]
             }
             app.isStatusMenuOpen = true
@@ -467,7 +467,7 @@ enum DebugSettingsPersistenceAudit {
         let recording = RegionRecordingSession(recoveryDirectory: dir)
         app.activeRecording = recording
         app.updateMenuBarRecordingState(true)
-        guard let item = app.statusItem, item.button?.image?.isTemplate == false,
+        guard let item = app.statusItem, item.isVisible, item.button?.image?.isTemplate == false,
               item.menu?.items.contains(where: { $0.action == #selector(AppController.cancelActiveRecordingFromMenu) }) == true
         else { return ["Missing temporary recording controls"] }
         recording.trimController = RecordingTrimWindowController()

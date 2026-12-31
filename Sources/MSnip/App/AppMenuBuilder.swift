@@ -42,6 +42,8 @@ extension AppController {
         }
         statusItem = item
         installStatusBarMenuPreHook()
+        // AppKit 可能沿用旧版隐藏图标时保存的不可见状态，录屏临时入口也需要显式显示。
+        item.isVisible = true
         return item
     }
 
