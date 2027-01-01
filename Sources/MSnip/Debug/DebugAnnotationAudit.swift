@@ -450,6 +450,50 @@ extension DebugSettingsPersistenceAudit {
         return []
     }
 
+    /// 用独立历史目录和未启动的录屏会话核对状态栏，不打开菜单或启动采集。
+    static func auditStatusMenu() -> [String] {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let app = AppController(config: AppConfig())
+        app.historyRing = CaptureHistoryRing(directoryURL: dir, maxCount: 0)
+        func released() -> Bool {
+            app.statusItem == nil && app.statusMenu == nil && app.statusBarMouseMonitor == nil
+                && app.historyRootItem == nil && app.historySubmenu == nil && app.renderedHistoryMenuIDs.isEmpty
+                && app.updateMenuItem == nil && app.updateSepItem == nil && app.axMenuItem == nil && app.permWarnSepItem == nil
+        }
+        app.config.showMenuBarIcon = false
+        app.rebuildMenu()
+        guard released() else { return ["Hidden launch created a status item"] }
+        for _ in 0..<2 {
+            app.config.showMenuBarIcon = true
+            app.rebuildMenu()
+            guard let item = app.statusItem, item.isVisible, let menu = item.menu, app.statusBarMouseMonitor != nil else {
+                return ["Enabling the menu bar did not install the menu and monitor"]
+            }
+            app.isStatusMenuOpen = true
+            app.trackingRootMenu = menu
+            app.config.showMenuBarIcon = false
+            app.rebuildMenu()
+            guard item.menu === menu else { return ["Removed an open status menu"] }
+            app.menuDidClose(menu)
+            guard released(), item.menu == nil else { return ["Closing the hidden menu retained status resources"] }
+        }
+        let recording = RegionRecordingSession(recoveryDirectory: dir)
+        app.activeRecording = recording
+        app.updateMenuBarRecordingState(true)
+        guard let item = app.statusItem, item.isVisible, item.button?.image?.isTemplate == false,
+              item.menu?.items.contains(where: { $0.action == #selector(AppController.cancelActiveRecordingFromMenu) }) == true
+        else { return ["Missing temporary recording controls"] }
+        recording.trimController = RecordingTrimWindowController()
+        app.updateMenuBarRecordingState(false)
+        guard app.statusItem === item, item.button?.image?.isTemplate == true,
+              item.menu?.items.first?.action == #selector(AppController.finishActiveRecordingFromMenu)
+        else { return ["Missing recording editor shortcut"] }
+        app.activeRecording = nil
+        app.updateMenuBarRecordingState(false)
+        return released() ? [] : ["Recording retained the temporary status item"]
+    }
+
     static func auditToolbarSymbols() -> [String] {
         for action in [CanvasAction.text, .longShot, .ocr, .translate] {
             let symbol = action.symbol
@@ -462,7 +506,7 @@ extension DebugSettingsPersistenceAudit {
         owner.historyRing = CaptureHistoryRing(directoryURL: history)
         owner.statusItem = NSStatusItem()
         owner.rebuildMenu()
-        guard let menu = owner.statusItem.menu, !menu.items.isEmpty else { return ["Missing status menu"] }
+        guard let menu = owner.statusItem?.menu, !menu.items.isEmpty else { return ["Missing status menu"] }
 
         // 从真实工具栏收集符号，连同记住的同组工具、撤销组和录屏准备栏一起检查。
         let bar = ToolbarView()

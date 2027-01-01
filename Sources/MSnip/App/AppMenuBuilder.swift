@@ -37,7 +37,7 @@ extension AppController {
     private func makeStatusItem() -> NSStatusItem {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         if let button = item.button {
-            button.image = MSnipUITheme.menuBarIcon(recording: activeRecording != nil)
+            button.image = MSnipUITheme.menuBarIcon(recording: activeRecording.map { !$0.isShowingTrimWindow } ?? false)
             button.imagePosition = .imageOnly
             button.toolTip = L("MSnip（麦截）· 点击展开菜单 · ⌥+左键切换暂存架")
             button.setAccessibilityLabel(L("MSnip（麦截）"))
