@@ -75,7 +75,14 @@ func testMilestone3To5Features() {
     residentRing.flushPendingWrites()
     check(residentEntries.count == 4, "应记录 4 张截图")
     check(residentRing.residentShelfThumbnailCount == 0, "写盘完成后、暂存架没读过时不应常驻大缩略图，实际: \(residentRing.residentShelfThumbnailCount)")
-    check(residentRing.menuThumbnail(for: residentEntries[0]) != nil, "大缩略图不常驻后菜单图标仍应可用")
+    check(residentRing.residentMenuIconCount == 0, "只记录截图不应创建菜单图标")
+    let firstIcon = residentRing.menuThumbnail(for: residentEntries[0])
+    check(firstIcon != nil && residentRing.residentMenuIconCount == 1, "按需读取只生成当前条目的菜单图标")
+    residentRing.prewarmMenuIconsAsync()
+    residentRing.flushPendingWrites()
+    check(residentRing.residentMenuIconCount == 4 && residentRing.menuThumbnail(for: residentEntries[0]) === firstIcon,
+          "打开菜单时只补齐缺少的图标，复用已生成的图标")
+    check(residentRing.residentShelfThumbnailCount == 0, "菜单预热不应缓存暂存架大缩略图")
     if let shelfThumb = residentRing.shelfThumbnail(for: residentEntries[0]) {
         check(shelfThumb.size.width == 106 && shelfThumb.size.height == 62, "从磁盘重读的暂存架缩略图应为 212×124 @2x，实际: \(shelfThumb.size)")
     } else {
