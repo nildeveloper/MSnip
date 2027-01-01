@@ -12,6 +12,14 @@ public enum AutoSnapMode: Int, Sendable {
         guard enabled else { return .off }
         return self == .windowOnly ? .windowOnly : .windowAndControls
     }
+
+    /// 未框选时按空格在「仅窗口」与原自动识别模式之间临时切换，不改动设置。
+    public func togglingWindowOnly(from current: Self) -> Self {
+        if current == .windowOnly {
+            return self == .off ? .off : .windowAndControls
+        }
+        return .windowOnly
+    }
 }
 
 /// 截图界面自动吸附的一条已校验缓存：屏幕坐标下的框，以及它是不是紧凑控件/图片叶子、窄面板或并列列表行

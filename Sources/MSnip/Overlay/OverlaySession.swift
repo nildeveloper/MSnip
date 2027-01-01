@@ -149,9 +149,9 @@ final class OverlaySession {
                     sibling.showShortcutTips = showTips
                 }
             }
-            view.onAutoSnapToggled = { [weak self, weak view] on in
+            view.onAutoSnapModeChanged = { [weak self, weak view] mode in
                 guard let self, let view else { return }
-                for sibling in self.views where sibling !== view { sibling.setAutoSnapEnabled(on) }
+                for sibling in self.views where sibling !== view { sibling.setAutoSnapMode(mode) }
             }
             view.onCrosshairToggled = { [weak self, weak view] on in
                 guard let self, let view else { return }

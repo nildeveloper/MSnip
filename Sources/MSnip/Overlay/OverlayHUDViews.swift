@@ -230,7 +230,12 @@ extension OverlayView {
 /// 独立 GPU 快捷键提示卡布局调度 + 锁定选区描边与手柄绘制扩展（零全屏 `blur: 22` CPU 重绘）
 extension OverlayView {
     private var autoSnapTipRow: (key: String, desc: String) {
-        (keyUpper(.toggleAutoSnap), autoSnapEnabled ? L("关闭自动识别") : L("开启自动识别"))
+        let key = "\(L("空格")) / \(keyUpper(.toggleAutoSnap))"
+        switch autoSnapMode {
+        case .windowOnly:        return (key, L("切控件 / 关识别"))
+        case .windowAndControls: return (key, L("仅窗 / 关识别"))
+        case .off:               return (key, L("仅窗 / 开识别"))
+        }
     }
 
     private var snapNavigationTipRow: (key: String, desc: String) {

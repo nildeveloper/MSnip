@@ -51,8 +51,8 @@ final class OverlayView: NSView, NSTextFieldDelegate {
     var onStartRecording: ((NSScreen, CGRect, CGImage?) -> Void)?
     var onCancel: (() -> Void)?
     var onPrefsChanged: ((ColorCopyFormat, Bool) -> Void)?
-    /// 截图中按键临时开关自动识别后通知其他屏幕同步（不写入设置）
-    var onAutoSnapToggled: ((Bool) -> Void)?
+    /// 截图中按键临时切换自动识别模式后通知其他屏幕同步（不写入设置）
+    var onAutoSnapModeChanged: ((AutoSnapMode) -> Void)?
     var onCrosshairToggled: ((Bool) -> Void)?
     var onRecordingPrefsChanged: ((ToolbarView.RecordingSetup) -> Void)?
     var onRecordingMicrophoneRequest: (() -> Void)?
@@ -91,7 +91,7 @@ final class OverlayView: NSView, NSTextFieldDelegate {
         onPrefsChanged = nil; onRecordingPrefsChanged = nil; onRecordingModeChanged = nil
         onRecordingMicrophoneRequest = nil
         onWatermarkConfigChanged = nil; onCornerRadiusChanged = nil
-        onAutoSnapToggled = nil; onCrosshairToggled = nil
+        onAutoSnapModeChanged = nil; onCrosshairToggled = nil
         setCrosshairEnabled(false)
     }
 
@@ -110,8 +110,8 @@ final class OverlayView: NSView, NSTextFieldDelegate {
     }
     var colorCopyFormat: ColorCopyFormat { didSet { syncMagnifierView() } }
     var showShortcutTips: Bool { didSet { syncShortcutTipsView() } }
-    var autoSnapEnabled: Bool
-    var autoSnapMode: AutoSnapMode { regionDetector.initialSnapMode.activeMode(enabled: autoSnapEnabled) }
+    var autoSnapMode: AutoSnapMode
+    var autoSnapEnabled: Bool { autoSnapMode != .off }
     var lastHistorySelection: CGRect?
     var activeSideSlider: OverlaySideSliderMode?
     var isSaveMenuVisible = false
@@ -264,7 +264,7 @@ final class OverlayView: NSView, NSTextFieldDelegate {
         self.style = annotationSettings.value.style
         self.snapshot = snapshot
         self.regionDetector = regionDetector
-        self.autoSnapEnabled = regionDetector.initialSnapMode != .off
+        self.autoSnapMode = regionDetector.initialSnapMode
         self.colorCopyFormat = colorCopyFormat
         self.showShortcutTips = showShortcutTips
         self.lastHistorySelection = lastHistorySelection

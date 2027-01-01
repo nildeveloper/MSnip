@@ -80,7 +80,14 @@ extension OverlayView {
         let opt = flags.contains(.option)
         let letter = ansiLetter(for: event.keyCode) ?? (event.charactersIgnoringModifiers?.lowercased() ?? "")
 
-        if event.keyCode == 49 { if dragOp != nil || selection != nil { spacePressed = true }; return }
+        if event.keyCode == 49 {
+            if dragOp != nil || selection != nil {
+                spacePressed = true
+            } else if !cmd && !ctrl && !opt && !shift && !event.isARepeat {
+                toggleWindowOnlySnapForSession()
+            }
+            return
+        }
         if event.keyCode == 53 {
             if event.cgEvent?.getIntegerValueField(.eventSourceUserData) == OverlayMenuFocusGuard.syntheticEscMagic { return }
             if isRecordingMode && event.isARepeat { return }
@@ -252,23 +259,46 @@ extension OverlayView {
 
     /// 本次截图临时开关自动识别（不改设置），其他屏幕同步
     private func toggleAutoSnapForSession() {
-        setAutoSnapEnabled(!autoSnapEnabled)
-        onAutoSnapToggled?(autoSnapEnabled)
+        let next = regionDetector.initialSnapMode.activeMode(enabled: !autoSnapEnabled)
+        setAutoSnapMode(next)
+        onAutoSnapModeChanged?(next)
         ToastHUD.show(message: autoSnapEnabled ? L("已开启自动识别（仅本次截图）") : L("已关闭自动识别，直接拖拽框选（仅本次截图）"))
     }
 
-    func setAutoSnapEnabled(_ on: Bool) {
-        guard autoSnapEnabled != on else { return }
-        autoSnapEnabled = on
-        if on {
-            if selection == nil { refreshAutoSnapAtCurrentMouse() }
-        } else {
+    /// 未框选时按空格临时切换「仅窗口」吸附（不改设置），其他屏幕同步
+    private func toggleWindowOnlySnapForSession() {
+        let next = regionDetector.initialSnapMode.togglingWindowOnly(from: autoSnapMode)
+        setAutoSnapMode(next)
+        onAutoSnapModeChanged?(next)
+        let message: String
+        switch next {
+        case .windowOnly:        message = L("已切换为仅识别窗口（仅本次截图）")
+        case .windowAndControls: message = L("已切换为识别窗口与控件（仅本次截图）")
+        case .off:               message = L("已关闭自动识别，直接拖拽框选（仅本次截图）")
+        }
+        ToastHUD.show(message: message)
+    }
+
+    func setAutoSnapMode(_ mode: AutoSnapMode) {
+        guard autoSnapMode != mode else { return }
+        autoSnapMode = mode
+        if mode == .off {
             // 按住鼠标时关掉自动识别，松手不再选中按下时记住的框，拖拽仍可继续。
             if !caliperActive, case .pendingSnapOrCreate(let point, _) = dragOp {
                 dragOp = .pendingSnapOrCreate(anchor: point, snapRect: nil)
             }
             autoSnap.clearTargets()
             syncGPUChromeLayers()
+        } else {
+            // 切换「仅窗口 / 窗口与控件」时作废旧的后台控件查询与手动切层状态，避免过期控件抢回整窗框。
+            autoSnap.discardHoverProbe()
+            autoSnap.tierAnchorPoint = nil
+            autoSnap.manualTierIndex = nil
+            autoSnap.stickyTrail.reset()
+            if selection == nil {
+                if window != nil { refreshAutoSnapAtCurrentMouse() }
+                else if let pt = lastMousePoint, bounds.contains(pt) { updateAutoSnap(at: pt, immediate: true) }
+            }
         }
         syncShortcutTipsView()
     }

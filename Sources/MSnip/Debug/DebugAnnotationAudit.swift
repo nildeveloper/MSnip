@@ -118,6 +118,63 @@ extension DebugSettingsPersistenceAudit {
         return []
     }
 
+    /// 离屏核对未框选前按空格临时切换「仅窗口」吸附，以及有选区后空格仍用于移动选区。
+    static func auditSpaceWindowSnap() -> [String] {
+        guard let screen = NSScreen.main,
+              let image = DebugSettingsSnapshot.sampleImage(width: Int(screen.frame.width), height: 360)
+        else { return ["Missing space window-snap fixture"] }
+        let snapshot = ScreenSnapshot(screen: screen, displayID: 0, cgImage: image)
+        let region = CGRect(x: 60, y: 40, width: 320, height: 180)
+        let window = WindowSnapshotItem(windowID: 2, ownerPID: getpid(), ownerName: "Test",
+            globalBounds: region.offsetBy(dx: screen.frame.minX, dy: 0), layer: 0)
+        func makeView(_ initial: AutoSnapMode) -> OverlayView {
+            let v = OverlayView(snapshot: snapshot, regionDetector: RegionDetector(windows: [window], chrome: .empty,
+                primaryScreenHeight: screen.frame.maxY, snapMode: initial), annotationSettings: AnnotationSettings(),
+                colorCopyFormat: .hex, showShortcutTips: true, lastHistorySelection: nil, pinHint: "")
+            v.setFrameSize(CGSize(width: 640, height: 360))
+            v.magnifierVisibilityOverride = false
+            return v
+        }
+        func space(_ v: OverlayView, flags: NSEvent.ModifierFlags = [], repeatKey: Bool = false) {
+            v.keyDown(with: NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags,
+                timestamp: 1, windowNumber: 0, context: nil, characters: " ", charactersIgnoringModifiers: " ",
+                isARepeat: repeatKey, keyCode: UInt16(kVK_Space))!)
+        }
+
+        let ctrlView = makeView(.windowAndControls)
+        defer { ctrlView.barcodeScanTask?.cancel(); ctrlView.stopOverlayVSync(); ctrlView.clearSessionCallbacks() }
+        var synced: [AutoSnapMode] = []
+        ctrlView.onAutoSnapModeChanged = { synced.append($0) }
+        ctrlView.lastMousePoint = CGPoint(x: 120, y: 100)
+        space(ctrlView)
+        space(ctrlView, repeatKey: true)
+        space(ctrlView, flags: .command)
+        space(ctrlView, flags: .shift)
+        guard ctrlView.autoSnapMode == .windowOnly, ctrlView.hoveredAutoRect == region,
+              synced == [.windowOnly],
+              ctrlView.shortcutTipsView.rows.contains(where: { $0.key.contains("Space") || $0.key.contains("空格") })
+        else { return ["Space failed to toggle window-only snap"] }
+        space(ctrlView)
+        guard ctrlView.autoSnapMode == .windowAndControls, synced == [.windowOnly, .windowAndControls]
+        else { return ["Second Space failed to restore window-and-controls snap"] }
+        space(ctrlView)
+        ctrlView.selection = region
+        space(ctrlView)
+        guard ctrlView.spacePressed, ctrlView.autoSnapMode == .windowOnly
+        else { return ["Space with active selection must drag instead of toggling snap mode"] }
+
+        let offView = makeView(.off)
+        defer { offView.barcodeScanTask?.cancel(); offView.stopOverlayVSync(); offView.clearSessionCallbacks() }
+        offView.lastMousePoint = CGPoint(x: 120, y: 100)
+        space(offView)
+        guard offView.autoSnapMode == .windowOnly, offView.hoveredAutoRect == region
+        else { return ["Space from off mode failed to snap window"] }
+        space(offView)
+        guard offView.autoSnapMode == .off, offView.hoveredAutoRect == nil
+        else { return ["Second Space from off mode failed to clear snap"] }
+        return []
+    }
+
     static func auditCaptureTool() -> [String] {
         guard let screen = NSScreen.main, let image = DebugSettingsSnapshot.sampleImage(width: 480, height: 340)
         else { return ["Missing capture tool fixture"] }

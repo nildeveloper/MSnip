@@ -9,6 +9,12 @@ func testAutoSnapPolicy() {
         let expected: AutoSnapMode = preference == .off ? .windowAndControls : preference
         check(preference.activeMode(enabled: true) == expected, "临时开启要恢复识别范围，原本关闭时启用完整识别")
     }
+    check(AutoSnapMode.windowAndControls.togglingWindowOnly(from: .windowAndControls) == .windowOnly, "默认控件模式下按空格应切到仅窗口")
+    check(AutoSnapMode.windowAndControls.togglingWindowOnly(from: .windowOnly) == .windowAndControls, "默认控件模式下再按空格应回到窗口与控件")
+    check(AutoSnapMode.windowOnly.togglingWindowOnly(from: .windowOnly) == .windowAndControls, "默认仅窗口模式下按空格应临时切到窗口与控件")
+    check(AutoSnapMode.windowOnly.togglingWindowOnly(from: .windowAndControls) == .windowOnly, "默认仅窗口模式下再按空格应回到仅窗口")
+    check(AutoSnapMode.off.togglingWindowOnly(from: .off) == .windowOnly, "默认关闭自动识别时按空格应临时开启仅窗口")
+    check(AutoSnapMode.off.togglingWindowOnly(from: .windowOnly) == .off, "默认关闭自动识别时再按空格应恢复关闭")
 
     // 布局：面板 P 里并排两个按钮 A、B；窗口 W 包住一切
     let window = CGRect(x: 0, y: 0, width: 800, height: 600)
